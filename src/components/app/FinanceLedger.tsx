@@ -1,7 +1,8 @@
 import * as React from "react";
 import { toast } from "sonner";
-import { Plus, ArrowLeft, Trash2, Eye, EyeOff, FileText, Undo2 } from "lucide-react";
+import { Plus, ArrowLeft, Trash2, Eye, EyeOff, FileText, Undo2, Pencil } from "lucide-react";
 import { FinanceDocumentDialog } from "@/components/app/FinanceDocumentDialog";
+import { EditFinanceEntryDialog } from "@/components/app/EditFinanceEntryDialog";
 import { supabase } from "@/integrations/supabase/custom-client";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -76,6 +77,7 @@ export function FinanceLedger({ kind }: { kind: FinanceKind }) {
   const [returnOpen, setReturnOpen] = React.useState(false);
   const [documentOpen, setDocumentOpen] = React.useState(false);
   const [documentBillId, setDocumentBillId] = React.useState<string | null>(null);
+  const [editing, setEditing] = React.useState<FinanceEntry | null>(null);
   const [visibilityBusy, setVisibilityBusy] = React.useState<string | null>(null);
   const visibilitySaving = React.useRef(false);
 
@@ -176,7 +178,7 @@ export function FinanceLedger({ kind }: { kind: FinanceKind }) {
                     <TableCell className="text-right">{formatCurrency(c.amount)}</TableCell>
                     <TableCell className="text-right font-medium">{formatCurrency(openBalance(c, own))}</TableCell>
                     <TableCell><Button size="icon" variant="ghost" title="Generate invoice" aria-label={`Generate invoice for ${c.po_number || c.id}`} onClick={() => { setDocumentBillId(c.id); setDocumentOpen(true); }}><FileText className="h-4 w-4" /></Button></TableCell>
-                    {role === "admin" && <TableCell><Button size="icon" variant="ghost" onClick={() => remove(c.id)}><Trash2 className="h-4 w-4" /></Button></TableCell>}
+                    {role === "admin" && <TableCell><div className="flex gap-1"><Button size="icon" variant="ghost" title="Edit" aria-label="Edit entry" onClick={() => setEditing(c)}><Pencil className="h-4 w-4" /></Button><Button size="icon" variant="ghost" onClick={() => remove(c.id)}><Trash2 className="h-4 w-4" /></Button></div></TableCell>}
                   </TableRow>
                 ))}
               </TableBody>
@@ -203,13 +205,14 @@ export function FinanceLedger({ kind }: { kind: FinanceKind }) {
                     <TableCell className="text-right">{formatCurrency(p.tax)}</TableCell>
                     <TableCell className="text-right font-medium">{formatCurrency(settledBy(p))}</TableCell>
                     <TableCell className="whitespace-pre-line">{isReturnEntry(p) ? <><Badge variant="secondary" className="mb-1">Goods return</Badge>{"\n"}{returnLabel(p.product_name)}{p.note ? `\n${p.note}` : ""}</> : (p.note || "—")}</TableCell>
-                    {role === "admin" && <TableCell><Button size="icon" variant="ghost" onClick={() => remove(p.id)}><Trash2 className="h-4 w-4" /></Button></TableCell>}
+                    {role === "admin" && <TableCell><div className="flex gap-1"><Button size="icon" variant="ghost" title="Edit" aria-label="Edit entry" onClick={() => setEditing(p)}><Pencil className="h-4 w-4" /></Button><Button size="icon" variant="ghost" onClick={() => remove(p.id)}><Trash2 className="h-4 w-4" /></Button></div></TableCell>}
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           </CardContent>
         </Card>
+        {role === "admin" && editing && <EditFinanceEntryDialog entry={editing} onClose={() => setEditing(null)} onSaved={reload} />}
         <ChargeDialog open={chargeOpen} onOpenChange={setChargeOpen} partyId={party.id} bills={charges.filter((c) => c.entry_type === "invoice")} onSaved={reload} />
         <FinanceDocumentDialog open={documentOpen} onOpenChange={setDocumentOpen} party={party} entries={own} role={role} initialBillId={documentBillId} />
         <ReturnDialog open={returnOpen} onOpenChange={setReturnOpen} partyId={party.id}

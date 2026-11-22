@@ -1,7 +1,7 @@
 import * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { Plus, Minus, ArrowLeft, Trash2, Eye, EyeOff } from "lucide-react";
+import { Plus, Minus, ArrowLeft, Trash2, Eye, EyeOff, Pencil } from "lucide-react";
 import { supabase } from "@/integrations/supabase/custom-client";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -46,6 +46,7 @@ function AccountsPage() {
   const [selected, setSelected] = React.useState<string | null>(null);
   const [newOpen, setNewOpen] = React.useState(false);
   const [txDir, setTxDir] = React.useState<"in" | "out" | null>(null);
+  const [editTx, setEditTx] = React.useState<BankTransaction | null>(null);
 
   const load = React.useCallback(async () => {
     const [a, t] = await Promise.all([
@@ -143,7 +144,7 @@ function AccountsPage() {
               <TableHeader><TableRow>
                 <TableHead>Date</TableHead><TableHead>Note</TableHead><TableHead className="text-right">Added</TableHead>
                 <TableHead className="text-right">Subtracted</TableHead><TableHead className="text-right">Balance</TableHead>
-                {isAdmin && <TableHead className="w-12" />}
+                {isAdmin && <TableHead className="w-24" />}
               </TableRow></TableHeader>
               <TableBody>
                 {runningRows(txs, current.id).length === 0 && <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground">No transactions yet.</TableCell></TableRow>}
@@ -155,7 +156,8 @@ function AccountsPage() {
                     <TableCell className="text-right tabular-nums">{t.direction === "out" ? formatCurrency(t.amount) : ""}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatCurrency(t.balance)}</TableCell>
                     {isAdmin && (
-                      <TableCell>
+                      <TableCell className="flex gap-1">
+                        <Button size="icon" variant="ghost" title="Edit" aria-label="Edit transaction" onClick={() => setEditTx(t)}><Pencil className="h-4 w-4" /></Button>
                         <Button size="icon" variant="ghost" onClick={async () => {
                           if (!confirm("Delete this transaction?")) return;
                           const { error } = await db.from("bank_transactions").delete().eq("id", t.id);
@@ -171,6 +173,7 @@ function AccountsPage() {
         </Card>
       )}
       <NewAccountDialog open={newOpen} onOpenChange={setNewOpen} isAdmin={isAdmin} onSaved={load} />
+      {isAdmin && editTx && <EditTxDialog tx={editTx} onClose={() => setEditTx(null)} onSaved={load} />}
       {current && txDir && (
         <TxDialog account={current} direction={txDir} onClose={() => setTxDir(null)} onSaved={load}
           balance={accountBalance(txs, current.id)} />
@@ -250,6 +253,41 @@ function TxDialog({ account, direction, balance, onClose, onSaved }: { account: 
           <div><Label>Note</Label><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Deposit, withdrawal, bank charge" /></div>
         </div>
         <DialogFooter><Button onClick={save} disabled={busy}>Save</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function EditTxDialog({ tx, onClose, onSaved }: { tx: BankTransaction; onClose: () => void; onSaved: () => void }) {
+  const [direction, setDirection] = React.useState<"in" | "out">(tx.direction);
+  const [amount, setAmount] = React.useState(String(tx.amount));
+  const [date, setDate] = React.useState(String(tx.date).slice(0, 10));
+  const [note, setNote] = React.useState(tx.note ?? "");
+  const [busy, setBusy] = React.useState(false);
+  const save = async () => {
+    const n = Number(amount);
+    if (!Number.isFinite(n) || n <= 0) return toast.error("Enter an amount greater than zero");
+    setBusy(true);
+    const { error } = await db.from("bank_transactions").update({ direction, amount: n, date, note: note.trim() || null }).eq("id", tx.id);
+    setBusy(false);
+    if (error) return toast.error(error.message);
+    toast.success("Transaction updated");
+    onClose(); onSaved();
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Edit transaction</DialogTitle></DialogHeader>
+        <div className="space-y-3">
+          <div className="flex gap-2">
+            <Button type="button" variant={direction === "in" ? "default" : "outline"} onClick={() => setDirection("in")}>Added</Button>
+            <Button type="button" variant={direction === "out" ? "default" : "outline"} onClick={() => setDirection("out")}>Subtracted</Button>
+          </div>
+          <div><Label>Amount</Label><Input type="number" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
+          <div><Label>Date</Label><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+          <div><Label>Note</Label><Input value={note} onChange={(e) => setNote(e.target.value)} /></div>
+        </div>
+        <DialogFooter><Button onClick={save} disabled={busy}>Save changes</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );
