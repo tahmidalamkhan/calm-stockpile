@@ -25,6 +25,7 @@ import { formatCurrency, formatDate } from "@/lib/format";
 import { matchesSearchText } from "@/lib/product-search";
 import {
   openBalance, partyBalance, settledBy, billTotal, itemTotal, validBillItems,
+  paymentAllocationTotals, validPaymentAllocations,
   encodeBillItems, decodeBillItems, billProductLabel,
   encodeReturnItems, isReturnEntry, isAdvanceEntry, returnLabel, returnedQuantities,
   financePartyPrivacy, encodeFinancePartyPrivacy, canViewFinanceParty, canViewFinanceTotals,
@@ -414,58 +415,121 @@ function ChargeDialog({ open, onOpenChange, partyId, bills, onSaved }: DlgProps 
   );
 }
 
+type PaymentLine = { amount: string; discount: string; tax: string };
+const blankPaymentLine = (): PaymentLine => ({ amount: "", discount: "", tax: "" });
+
 function PaymentDialog({ open, onOpenChange, partyId, charges, onSaved, title }: DlgProps & {
   partyId: string; charges: { c: FinanceEntry; due: number }[]; title: string;
 }) {
-  const [chargeId, setChargeId] = React.useState("");
+  const [mode, setMode] = React.useState<"bills" | "advance">("bills");
+  const [selected, setSelected] = React.useState<string[]>([]);
+  const [lines, setLines] = React.useState<Record<string, PaymentLine>>({});
   const [date, setDate] = React.useState(today());
   const [amount, setAmount] = React.useState("");
   const [discount, setDiscount] = React.useState("");
   const [tax, setTax] = React.useState("");
   const [note, setNote] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-  const advance = chargeId === "__advance";
-  const due = charges.find((x) => x.c.id === chargeId)?.due ?? 0;
-  const cleared = num(amount) + num(discount) + num(tax);
-  const invalid = !chargeId || cleared <= 0 || (!advance && cleared > due + 0.001) || [amount, discount, tax].some((v) => num(v) < 0 || Number.isNaN(num(v)));
+  const saving = React.useRef(false);
+  const allocations = selected.map((chargeId) => {
+    const line = lines[chargeId] ?? blankPaymentLine();
+    return { chargeId, amount: num(line.amount), discount: num(line.discount), tax: num(line.tax) };
+  });
+  const totals = paymentAllocationTotals(allocations);
+  const totalDue = charges.filter(({ c }) => selected.includes(c.id)).reduce((sum, item) => sum + item.due, 0);
+  const advanceCleared = num(amount) + num(discount) + num(tax);
+  const advanceInvalid = !Number.isFinite(advanceCleared) || advanceCleared <= 0 ||
+    [amount, discount, tax].some((value) => !Number.isFinite(num(value)) || num(value) < 0);
+  const invalid = !date || (mode === "advance" ? advanceInvalid :
+    !validPaymentAllocations(allocations, charges.map(({ c, due }) => ({ id: c.id, due }))));
+  const shown = (value: number) => Number.isFinite(value) ? formatCurrency(value) : "—";
+  const toggle = (id: string, checked: boolean) => {
+    setSelected((previous) => checked ? [...previous, id] : previous.filter((item) => item !== id));
+    if (checked) setLines((previous) => ({ ...previous, [id]: previous[id] ?? blankPaymentLine() }));
+  };
+  const updateLine = (id: string, field: keyof PaymentLine, value: string) =>
+    setLines((previous) => ({ ...previous, [id]: { ...(previous[id] ?? blankPaymentLine()), [field]: value } }));
+  const fillFullDues = () => setLines((previous) => {
+    const next = { ...previous };
+    for (const { c, due } of charges) if (selected.includes(c.id)) next[c.id] = { amount: String(due), discount: "", tax: "" };
+    return next;
+  });
   const save = async () => {
-    if (invalid || busy) return;
+    if (invalid || saving.current) return;
+    saving.current = true;
     setBusy(true);
-    const { error } = await db.from("finance_entries").insert({
-      party_id: partyId, entry_type: "payment", parent_id: advance ? null : chargeId, date,
-      amount: num(amount), discount: num(discount), tax: num(tax), note: note.trim() || null,
-    });
-    setBusy(false);
-    if (error) return toast.error(error.message);
-    setChargeId(""); setAmount(""); setDiscount(""); setTax(""); setNote(""); onOpenChange(false); await onSaved();
+    try {
+      const rows = mode === "advance" ? [{ party_id: partyId, entry_type: "payment", parent_id: null, date,
+        amount: num(amount), discount: num(discount), tax: num(tax), note: note.trim() || null }]
+        : allocations.map((allocation) => ({ party_id: partyId, entry_type: "payment", parent_id: allocation.chargeId, date,
+          amount: allocation.amount, discount: allocation.discount, tax: allocation.tax, note: note.trim() || null }));
+      const { error } = await db.from("finance_entries").insert(rows);
+      if (error) throw error;
+      toast.success(mode === "advance" ? "Advance payment saved" : `Payment saved across ${rows.length} ${rows.length === 1 ? "bill" : "bills"}`);
+      setSelected([]); setLines({}); setAmount(""); setDiscount(""); setTax(""); setNote(""); setMode("bills");
+      onOpenChange(false); await onSaved();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save this payment.");
+    } finally { saving.current = false; setBusy(false); }
   };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+    <Dialog open={open} onOpenChange={(value) => { if (!busy) onOpenChange(value); }}>
+      <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto sm:max-w-4xl">
         <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="sm:col-span-2"><Label>Against PO / loan</Label>
-            <Select value={chargeId} onValueChange={setChargeId}>
-              <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
+          <div><Label>Payment type</Label>
+            <Select value={mode} onValueChange={(value) => setMode(value as "bills" | "advance")} disabled={busy}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="__advance">Advance payment / on account (no bill)</SelectItem>
-                {charges.map(({ c, due }) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {(c.po_number || (c.entry_type === "loan" ? "Loan" : "Bill"))} · {formatDate(c.date)}{c.product_name ? ` · ${billProductLabel(c.product_name)}` : ""} — due {formatCurrency(due)}
-                  </SelectItem>
-                ))}
+                <SelectItem value="bills">One or more bills / loans</SelectItem>
+                <SelectItem value="advance">Advance payment / on account (no bill)</SelectItem>
               </SelectContent>
             </Select>
           </div>
-          <div><Label>Date</Label><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
-          <div><Label>Amount paid</Label><Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
-          <div><Label>Discount</Label><Input inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} /></div>
-          <div><Label>VAT / Tax deducted</Label><Input inputMode="decimal" value={tax} onChange={(e) => setTax(e.target.value)} /></div>
-          <div className="sm:col-span-2"><Label>Note</Label><Input value={note} onChange={(e) => setNote(e.target.value)} /></div>
-          <p className="text-sm text-muted-foreground sm:col-span-2">
-            {advance ? <>Records an advance of {formatCurrency(cleared)} — reduces the overall balance</> : <>Clears {formatCurrency(cleared)} of {formatCurrency(due)} due · remaining {formatCurrency(Math.max(0, due - cleared))}
-            {cleared > due + 0.001 && <span className="text-destructive"> — more than what is due</span>}</>}
-          </p>
+          <div><Label>Date</Label><Input type="date" value={date} disabled={busy} onChange={(e) => setDate(e.target.value)} /></div>
+          {mode === "advance" ? <>
+            <div><Label>Amount paid</Label><Input inputMode="decimal" value={amount} disabled={busy} onChange={(e) => setAmount(e.target.value)} /></div>
+            <div><Label>Discount</Label><Input inputMode="decimal" value={discount} disabled={busy} onChange={(e) => setDiscount(e.target.value)} /></div>
+            <div><Label>VAT / Tax deducted</Label><Input inputMode="decimal" value={tax} disabled={busy} onChange={(e) => setTax(e.target.value)} /></div>
+            <p className="self-end text-sm text-muted-foreground">Records an advance of {shown(advanceCleared)} and reduces the overall balance.</p>
+          </> : <div className="space-y-3 sm:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label>Select every bill or loan this payment covers</Label>
+              <Button type="button" size="sm" variant="outline" disabled={busy || !selected.length} onClick={fillFullDues}>Fill full dues</Button>
+            </div>
+            {charges.length === 0 && <p className="rounded-md border p-4 text-sm text-muted-foreground">No unpaid bills or loans. Use an advance payment instead.</p>}
+            {charges.map(({ c, due }) => {
+              const checked = selected.includes(c.id);
+              const line = lines[c.id] ?? blankPaymentLine();
+              const cleared = num(line.amount) + num(line.discount) + num(line.tax);
+              const label = c.po_number || (c.entry_type === "loan" ? "Loan" : "Bill");
+              const over = Number.isFinite(cleared) && cleared > due + 0.001;
+              return <div key={c.id} className="rounded-md border p-3">
+                <div className="flex items-start gap-3">
+                  <Checkbox id={`pay-${c.id}`} checked={checked} disabled={busy} onCheckedChange={(value) => toggle(c.id, value === true)} />
+                  <Label htmlFor={`pay-${c.id}`} className="min-w-0 flex-1 cursor-pointer">
+                    <span className="block font-medium">{label}</span>
+                    <span className="block text-xs font-normal text-muted-foreground">{formatDate(c.date)}{c.product_name ? ` · ${billProductLabel(c.product_name)}` : ""}</span>
+                  </Label>
+                  <div className="text-right text-sm"><span className="block text-xs text-muted-foreground">Due</span><span className="font-medium">{formatCurrency(due)}</span></div>
+                </div>
+                {checked && <div className="mt-3 grid grid-cols-2 gap-2 border-t pt-3 sm:grid-cols-4">
+                  <div><Label htmlFor={`paid-${c.id}`}>Amount paid</Label><Input id={`paid-${c.id}`} inputMode="decimal" value={line.amount} disabled={busy} onChange={(e) => updateLine(c.id, "amount", e.target.value)} /></div>
+                  <div><Label htmlFor={`discount-${c.id}`}>Discount</Label><Input id={`discount-${c.id}`} inputMode="decimal" value={line.discount} disabled={busy} onChange={(e) => updateLine(c.id, "discount", e.target.value)} /></div>
+                  <div><Label htmlFor={`tax-${c.id}`}>VAT / Tax</Label><Input id={`tax-${c.id}`} inputMode="decimal" value={line.tax} disabled={busy} onChange={(e) => updateLine(c.id, "tax", e.target.value)} /></div>
+                  <div className="col-span-2 text-sm sm:col-span-1">
+                    <Label>Remaining</Label>
+                    <p className={`mt-2 font-medium ${over ? "text-destructive" : ""}`}>{shown(Math.max(0, due - cleared))}{over ? " · over due" : ""}</p>
+                  </div>
+                </div>}
+              </div>;
+            })}
+            {selected.length > 0 && <div className="rounded-md bg-muted/50 p-3 text-sm">
+              <div className="flex flex-wrap justify-between gap-2"><span>{selected.length} selected · total due {shown(totalDue)}</span><span className="font-semibold">Total cleared {shown(totals.cleared)}</span></div>
+              <div className="mt-1 text-muted-foreground">Paid {shown(totals.amount)} · Discount {shown(totals.discount)} · VAT / Tax {shown(totals.tax)} · Remaining {shown(Math.max(0, totalDue - totals.cleared))}</div>
+            </div>}
+          </div>}
+          <div className="sm:col-span-2"><Label>Note</Label><Input value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} placeholder="Optional shared note for this payment" /></div>
         </div>
         <DialogFooter><Button onClick={save} disabled={busy || invalid}>{busy ? "Saving…" : "Save payment"}</Button></DialogFooter>
       </DialogContent>

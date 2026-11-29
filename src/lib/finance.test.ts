@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { openBalance, partyBalance, kindTotal, billTotal, itemTotal, validBillItems, encodeBillItems, decodeBillItems, billProductLabel, encodeFinancePartyPrivacy, financePartyPrivacy, canViewFinanceParty, canViewFinanceTotals, type FinanceEntry } from "./finance";
+import { openBalance, partyBalance, kindTotal, billTotal, itemTotal, validBillItems, encodeBillItems, decodeBillItems, billProductLabel, encodeFinancePartyPrivacy, financePartyPrivacy, canViewFinanceParty, canViewFinanceTotals, paymentAllocationTotals, validPaymentAllocations, type FinanceEntry } from "./finance";
 
 const e = (o: Partial<FinanceEntry>): FinanceEntry => ({
   id: "x", party_id: "p1", entry_type: "invoice", parent_id: null, po_number: null,
@@ -90,4 +90,35 @@ test("advance 3000 then bill 8000 leaves 5000 due", () => {
     e({ id: "a", party_id: "p", entry_type: "payment", parent_id: null, amount: 3000 }),
     e({ id: "b", party_id: "p", entry_type: "invoice", amount: 8000 }),
   ]), 5000);
+});
+
+test("one combined payment clears the entered amount, discount and tax on each selected bill", () => {
+  const first = e({ id: "bill-a", amount: 1000, po_number: "PO-A" });
+  const second = e({ id: "bill-b", amount: 500, po_number: "PO-B" });
+  const allocations = [
+    { chargeId: "bill-a", amount: 600, discount: 50, tax: 50 },
+    { chargeId: "bill-b", amount: 300, discount: 0, tax: 0 },
+  ];
+  assert.equal(validPaymentAllocations(allocations, [{ id: "bill-a", due: 1000 }, { id: "bill-b", due: 500 }]), true);
+  assert.deepEqual(paymentAllocationTotals(allocations), { amount: 900, discount: 50, tax: 50, cleared: 1000 });
+  const payments = allocations.map((allocation, index) => e({
+    id: `combined-${index}`, entry_type: "payment", parent_id: allocation.chargeId,
+    amount: allocation.amount, discount: allocation.discount, tax: allocation.tax,
+  }));
+  assert.equal(openBalance(first, [first, second, ...payments]), 300);
+  assert.equal(openBalance(second, [first, second, ...payments]), 200);
+  assert.equal(partyBalance("p1", [first, second, ...payments]), 500);
+});
+
+test("combined payments reject overpayment, duplicate bills and invalid amounts", () => {
+  const dues = [{ id: "bill-a", due: 300 }, { id: "bill-b", due: 200 }];
+  assert.equal(validPaymentAllocations([], dues), false);
+  assert.equal(validPaymentAllocations([{ chargeId: "bill-a", amount: 301, discount: 0, tax: 0 }], dues), false);
+  assert.equal(validPaymentAllocations([{ chargeId: "bill-a", amount: 200, discount: 50, tax: 50 }], dues), true);
+  assert.equal(validPaymentAllocations([{ chargeId: "bill-a", amount: -1, discount: 0, tax: 0 }], dues), false);
+  assert.equal(validPaymentAllocations([{ chargeId: "bill-a", amount: NaN, discount: 0, tax: 0 }], dues), false);
+  assert.equal(validPaymentAllocations([
+    { chargeId: "bill-a", amount: 100, discount: 0, tax: 0 },
+    { chargeId: "bill-a", amount: 100, discount: 0, tax: 0 },
+  ], dues), false);
 });

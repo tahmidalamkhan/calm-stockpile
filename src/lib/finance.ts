@@ -94,6 +94,32 @@ export type FinanceEntry = {
 export const settledBy = (p: FinanceEntry) =>
   Number(p.amount) + Number(p.discount) + Number(p.tax);
 
+export type PaymentAllocation = { chargeId: string; amount: number; discount: number; tax: number };
+
+/** Totals for a combined payment spread across one or more bills. */
+export function paymentAllocationTotals(allocations: PaymentAllocation[]) {
+  const sum = (pick: (a: PaymentAllocation) => number) =>
+    Math.round(allocations.reduce((total, allocation) => total + pick(allocation), 0) * 100) / 100;
+  const amount = sum((a) => a.amount);
+  const discount = sum((a) => a.discount);
+  const tax = sum((a) => a.tax);
+  return { amount, discount, tax, cleared: Math.round((amount + discount + tax) * 100) / 100 };
+}
+
+/** Each selected bill must have a positive settlement no greater than its own remaining due. */
+export function validPaymentAllocations(allocations: PaymentAllocation[], charges: { id: string; due: number }[]): boolean {
+  if (!allocations.length) return false;
+  const seen = new Set<string>();
+  return allocations.every((allocation) => {
+    const charge = charges.find((item) => item.id === allocation.chargeId);
+    const values = [allocation.amount, allocation.discount, allocation.tax];
+    const cleared = allocation.amount + allocation.discount + allocation.tax;
+    if (!charge || seen.has(allocation.chargeId)) return false;
+    seen.add(allocation.chargeId);
+    return values.every((value) => Number.isFinite(value) && value >= 0) && cleared > 0 && cleared <= charge.due + 0.001;
+  });
+}
+
 export function openBalance(charge: FinanceEntry, entries: FinanceEntry[]): number {
   const settled = entries
     .filter((e) => e.entry_type === "payment" && e.parent_id === charge.id)

@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Add combined AR/AP payments across multiple selected bills with per-bill paid, discount and tax amounts (16 finance tests pass; build and typecheck OK)
+- [ ] Verify combined payments with a signed-in external account — blocked: no authenticated session for the app's external backend
+
 - [x] Deployable to own hosting: Vercel and plain-Node build targets both produce a working server, every page serves 200, deploy guide written (42 tests pass)
 - [ ] Verify signed-in pages (dashboard sidebar, Users page) on a real deployment — blocked: no authenticated session for the app's external backend
 
