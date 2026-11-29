@@ -25,7 +25,8 @@ import { formatCurrency, formatDate } from "@/lib/format";
 import { matchesSearchText } from "@/lib/product-search";
 import {
   openBalance, partyBalance, settledBy, billTotal, itemTotal, validBillItems,
-  paymentAllocationTotals, validPaymentAllocations,
+  paymentAllocationTotals, validPaymentAllocations, partyBillsDue, advanceRemaining, isAdvanceApplication,
+  encodeAdvanceApplication, encodeFx, decodeFx, fxLabel, fxToBdt, kindAdvanceTotal, canViewAdvances, type ForeignCurrency,
   encodeBillItems, decodeBillItems, billProductLabel,
   encodeReturnItems, isReturnEntry, isAdvanceEntry, returnLabel, returnedQuantities,
   financePartyPrivacy, encodeFinancePartyPrivacy, canViewFinanceParty, canViewFinanceTotals,
@@ -86,6 +87,9 @@ export function FinanceLedger({ kind }: { kind: FinanceKind }) {
   const title = isAR ? "Accounts Receivable" : "Accounts Payable";
   const list = parties.filter((p) => p.kind === kind && matchesSearchText(p.name, q));
   const party = parties.find((p) => p.id === selected && p.kind === kind) ?? null;
+  const showAdvances = canViewAdvances(kind, role);
+  const balanceOf = (id: string) => showAdvances ? partyBalance(id, entries) : partyBillsDue(id, entries);
+  const [applyOpen, setApplyOpen] = React.useState(false);
   const toggleVisibility = async (recipient: FinanceParty) => {
     if (role !== "admin" || !privacyReady || visibilitySaving.current) return;
     visibilitySaving.current = true;
@@ -122,9 +126,12 @@ export function FinanceLedger({ kind }: { kind: FinanceKind }) {
   }
 
   if (party) {
-    const own = entries.filter((e) => e.party_id === party.id);
+    const allOwn = entries.filter((e) => e.party_id === party.id);
+    const own = showAdvances ? allOwn : allOwn.filter((e) => !isAdvanceEntry(e) && !isAdvanceApplication(e));
     const charges = own.filter((e) => e.entry_type !== "payment");
     const payments = own.filter((e) => e.entry_type === "payment");
+    const advances = showAdvances ? own.filter(isAdvanceEntry).map((a) => ({ a, left: advanceRemaining(a, allOwn) })).filter((x) => x.left > 0) : [];
+    const advanceLeft = advances.reduce((sum, x) => sum + x.left, 0);
     const poOf = (id: string | null) => charges.find((c) => c.id === id)?.po_number || "—";
     const remove = async (id: string) => {
       if (!confirm("Delete this entry?")) return;
@@ -135,13 +142,14 @@ export function FinanceLedger({ kind }: { kind: FinanceKind }) {
       <>
         <PageHeader
           title={party.name}
-          description={`${isAR ? "Receivable" : "Payable"} balance: ${formatCurrency(partyBalance(party.id, entries))}`}
+          description={`${isAR ? "Receivable" : "Payable"} balance: ${formatCurrency(balanceOf(party.id))}${advanceLeft > 0 ? ` · Advance ${isAR ? "received" : "paid"} not yet used: ${formatCurrency(advanceLeft)}` : ""}`}
           actions={
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" onClick={() => setSelected(null)}><ArrowLeft className="mr-1 h-4 w-4" />Back</Button>
               <Button variant="outline" onClick={() => { setDocumentBillId(null); setDocumentOpen(true); }}><FileText className="mr-1 h-4 w-4" />Invoice / Statement</Button>
               <Button variant="outline" onClick={() => setChargeOpen(true)}><Plus className="mr-1 h-4 w-4" />Add amount / loan</Button>
               <Button variant="outline" onClick={() => setReturnOpen(true)}><Undo2 className="mr-1 h-4 w-4" />Return goods</Button>
+              {advanceLeft > 0 && <Button variant="outline" onClick={() => setApplyOpen(true)}>Apply advance to goods</Button>}
               <Button onClick={() => setPayOpen(true)}>{isAR ? "Receive payment" : "Make payment"}</Button>
               {role === "admin" && <Button variant="outline" aria-label="Delete" onClick={() => removeParty(party.id, party.name)}><Trash2 className="mr-1 h-4 w-4" />Delete</Button>}
               {role === "admin" && <Button variant="outline" disabled={!privacyReady || visibilityBusy !== null} onClick={() => void toggleVisibility(party)}>
@@ -200,12 +208,12 @@ export function FinanceLedger({ kind }: { kind: FinanceKind }) {
                 {payments.map((p) => (
                   <TableRow key={p.id}>
                     <TableCell>{formatDate(p.date)}</TableCell>
-                    <TableCell>{isAdvanceEntry(p) ? <Badge variant="outline">{p.po_number === "OPENING" ? "Opening advance" : "Advance"}</Badge> : poOf(p.parent_id)}</TableCell>
+                    <TableCell>{isAdvanceEntry(p) ? <><Badge variant="outline">{p.po_number === "OPENING" ? "Opening advance" : "Advance"}</Badge><div className="mt-1 text-xs text-muted-foreground">Unused {formatCurrency(advanceRemaining(p, allOwn))}</div></> : isAdvanceApplication(p) ? <>{poOf(p.parent_id)}<Badge variant="secondary" className="ml-2">From advance</Badge></> : poOf(p.parent_id)}</TableCell>
                     <TableCell className="text-right">{formatCurrency(p.amount)}</TableCell>
                     <TableCell className="text-right">{formatCurrency(p.discount)}</TableCell>
                     <TableCell className="text-right">{formatCurrency(p.tax)}</TableCell>
                     <TableCell className="text-right font-medium">{formatCurrency(settledBy(p))}</TableCell>
-                    <TableCell className="whitespace-pre-line">{isReturnEntry(p) ? <><Badge variant="secondary" className="mb-1">Goods return</Badge>{"\n"}{returnLabel(p.product_name)}{p.note ? `\n${p.note}` : ""}</> : (p.note || "—")}</TableCell>
+                    <TableCell className="whitespace-pre-line">{isReturnEntry(p) ? <><Badge variant="secondary" className="mb-1">Goods return</Badge>{"\n"}{returnLabel(p.product_name)}{p.note ? `\n${p.note}` : ""}</> : [decodeFx(p.product_name) && fxLabel(decodeFx(p.product_name)!), p.note].filter(Boolean).join("\n") || "—"}</TableCell>
                     {role === "admin" && <TableCell><div className="flex gap-1"><Button size="icon" variant="ghost" title="Edit" aria-label="Edit entry" onClick={() => setEditing(p)}><Pencil className="h-4 w-4" /></Button><Button size="icon" variant="ghost" onClick={() => remove(p.id)}><Trash2 className="h-4 w-4" /></Button></div></TableCell>}
                   </TableRow>
                 ))}
@@ -215,18 +223,21 @@ export function FinanceLedger({ kind }: { kind: FinanceKind }) {
         </Card>
         {role === "admin" && editing && <EditFinanceEntryDialog entry={editing} onClose={() => setEditing(null)} onSaved={reload} />}
         <ChargeDialog open={chargeOpen} onOpenChange={setChargeOpen} partyId={party.id} bills={charges.filter((c) => c.entry_type === "invoice")} onSaved={reload} />
-        <FinanceDocumentDialog open={documentOpen} onOpenChange={setDocumentOpen} party={party} entries={own} role={role} initialBillId={documentBillId} />
+        <FinanceDocumentDialog open={documentOpen} onOpenChange={setDocumentOpen} party={party} entries={showAdvances ? allOwn : own} role={role} initialBillId={documentBillId} />
         <ReturnDialog open={returnOpen} onOpenChange={setReturnOpen} partyId={party.id}
           charges={charges.filter((c) => decodeBillItems(c.product_name)).map((c) => ({ c, due: openBalance(c, own), returned: returnedQuantities(c.id, own) }))}
           onSaved={reload} />
         <PaymentDialog open={payOpen} onOpenChange={setPayOpen} partyId={party.id}
           charges={charges.map((c) => ({ c, due: openBalance(c, own) })).filter((x) => x.due > 0)}
-          onSaved={reload} title={isAR ? "Receive payment" : "Make payment"} />
+          onSaved={reload} title={isAR ? "Receive payment" : "Make payment"} allowAdvance={showAdvances} isAR={isAR} />
+        {showAdvances && <ApplyAdvanceDialog open={applyOpen} onOpenChange={setApplyOpen} partyId={party.id} advances={advances}
+          charges={charges.map((c) => ({ c, due: openBalance(c, own) })).filter((x) => x.due > 0)} onSaved={reload} />}
       </>
     );
   }
 
-  const total = list.reduce((s, p) => s + partyBalance(p.id, entries), 0);
+  const total = list.reduce((s, p) => s + balanceOf(p.id), 0);
+  const advanceTotal = showAdvances ? kindAdvanceTotal(kind, parties, entries) : 0;
   return (
     <>
       <PageHeader
@@ -235,6 +246,10 @@ export function FinanceLedger({ kind }: { kind: FinanceKind }) {
         actions={<Button onClick={() => setPartyOpen(true)}><Plus className="mr-1 h-4 w-4" />Add {isAR ? "customer" : "vendor"}</Button>}
       />
       {role === "admin" && !privacyReady && <p className="mb-4 text-sm text-muted-foreground">Recipient privacy needs a one-time database update. Run supabase-sql/04_finance_privacy.sql on your connected database to enable these controls.</p>}
+      {showAdvances && <Card className="mb-4"><CardContent className="flex flex-wrap items-center justify-between gap-2 pt-6">
+        <span className="text-sm text-muted-foreground">{isAR ? "Total advance received from customers (not yet delivered)" : "Total advance paid to suppliers (goods not yet received)"}</span>
+        <span className="text-lg font-semibold">{formatCurrency(advanceTotal)}</span>
+      </CardContent></Card>}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-4">
           <CardTitle className="text-base">{list.length} {isAR ? "customers" : "vendors"}</CardTitle>
@@ -249,7 +264,7 @@ export function FinanceLedger({ kind }: { kind: FinanceKind }) {
                 <TableRow key={p.id} className="cursor-pointer" onClick={() => setSelected(p.id)}>
                   <TableCell className="font-medium">{p.name}{role === "admin" && financePartyPrivacy(p.notes).hiddenFromStaff && <Badge variant="secondary" className="ml-2">Hidden from staff</Badge>}</TableCell>
                   <TableCell>{p.phone || "—"}</TableCell>
-                  <TableCell className="text-right font-medium">{formatCurrency(partyBalance(p.id, entries))}</TableCell>
+                  <TableCell className="text-right font-medium">{formatCurrency(balanceOf(p.id))}</TableCell>
                   {role === "admin" && <TableCell><div className="flex justify-end gap-1">
                     <Button size="icon" variant="ghost" disabled={!privacyReady || visibilityBusy !== null} title={financePartyPrivacy(p.notes).hiddenFromStaff ? "Show to staff" : "Hide from staff"} aria-label={`${financePartyPrivacy(p.notes).hiddenFromStaff ? "Show to staff" : "Hide from staff"}: ${p.name}`} onClick={(e) => { e.stopPropagation(); void toggleVisibility(p); }}>{financePartyPrivacy(p.notes).hiddenFromStaff ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}</Button>
                     <Button size="icon" variant="ghost" aria-label={`Delete ${p.name}`} onClick={(e) => { e.stopPropagation(); void removeParty(p.id, p.name); }}><Trash2 className="h-4 w-4" /></Button>
@@ -418,9 +433,12 @@ function ChargeDialog({ open, onOpenChange, partyId, bills, onSaved }: DlgProps 
 type PaymentLine = { amount: string; discount: string; tax: string };
 const blankPaymentLine = (): PaymentLine => ({ amount: "", discount: "", tax: "" });
 
-function PaymentDialog({ open, onOpenChange, partyId, charges, onSaved, title }: DlgProps & {
-  partyId: string; charges: { c: FinanceEntry; due: number }[]; title: string;
+function PaymentDialog({ open, onOpenChange, partyId, charges, onSaved, title, allowAdvance, isAR }: DlgProps & {
+  partyId: string; charges: { c: FinanceEntry; due: number }[]; title: string; allowAdvance: boolean; isAR: boolean;
 }) {
+  const [currency, setCurrency] = React.useState<"BDT" | ForeignCurrency>("BDT");
+  const [foreign, setForeign] = React.useState("");
+  const [rate, setRate] = React.useState("");
   const [mode, setMode] = React.useState<"bills" | "advance">("bills");
   const [selected, setSelected] = React.useState<string[]>([]);
   const [lines, setLines] = React.useState<Record<string, PaymentLine>>({});
@@ -437,9 +455,12 @@ function PaymentDialog({ open, onOpenChange, partyId, charges, onSaved, title }:
   });
   const totals = paymentAllocationTotals(allocations);
   const totalDue = charges.filter(({ c }) => selected.includes(c.id)).reduce((sum, item) => sum + item.due, 0);
-  const advanceCleared = num(amount) + num(discount) + num(tax);
-  const advanceInvalid = !Number.isFinite(advanceCleared) || advanceCleared <= 0 ||
-    [amount, discount, tax].some((value) => !Number.isFinite(num(value)) || num(value) < 0);
+  const isFx = currency !== "BDT";
+  const fxInvalid = isFx && !(num(foreign) > 0 && num(rate) > 0);
+  const advanceAmount = isFx ? (fxInvalid ? NaN : fxToBdt(num(foreign), num(rate))) : num(amount);
+  const advanceCleared = advanceAmount + num(discount) + num(tax);
+  const advanceInvalid = fxInvalid || !Number.isFinite(advanceCleared) || advanceCleared <= 0 ||
+    [String(advanceAmount), discount, tax].some((value) => !Number.isFinite(num(value)) || num(value) < 0);
   const invalid = !date || (mode === "advance" ? advanceInvalid :
     !validPaymentAllocations(allocations, charges.map(({ c, due }) => ({ id: c.id, due }))));
   const shown = (value: number) => Number.isFinite(value) ? formatCurrency(value) : "—";
@@ -460,13 +481,14 @@ function PaymentDialog({ open, onOpenChange, partyId, charges, onSaved, title }:
     setBusy(true);
     try {
       const rows = mode === "advance" ? [{ party_id: partyId, entry_type: "payment", parent_id: null, date,
-        amount: num(amount), discount: num(discount), tax: num(tax), note: note.trim() || null }]
+        product_name: isFx ? encodeFx({ currency, foreignAmount: num(foreign), rate: num(rate) }) : null,
+        amount: advanceAmount, discount: num(discount), tax: num(tax), note: note.trim() || null }]
         : allocations.map((allocation) => ({ party_id: partyId, entry_type: "payment", parent_id: allocation.chargeId, date,
           amount: allocation.amount, discount: allocation.discount, tax: allocation.tax, note: note.trim() || null }));
       const { error } = await db.from("finance_entries").insert(rows);
       if (error) throw error;
       toast.success(mode === "advance" ? "Advance payment saved" : `Payment saved across ${rows.length} ${rows.length === 1 ? "bill" : "bills"}`);
-      setSelected([]); setLines({}); setAmount(""); setDiscount(""); setTax(""); setNote(""); setMode("bills");
+      setSelected([]); setLines({}); setAmount(""); setDiscount(""); setTax(""); setNote(""); setMode("bills"); setCurrency("BDT"); setForeign(""); setRate("");
       onOpenChange(false); await onSaved();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save this payment.");
@@ -482,13 +504,23 @@ function PaymentDialog({ open, onOpenChange, partyId, charges, onSaved, title }:
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="bills">One or more bills / loans</SelectItem>
-                <SelectItem value="advance">Advance payment / on account (no bill)</SelectItem>
+                {allowAdvance && <SelectItem value="advance">{isAR ? "Advance received from customer (no bill)" : "Advance paid to supplier (no bill)"}</SelectItem>}
               </SelectContent>
             </Select>
           </div>
           <div><Label>Date</Label><Input type="date" value={date} disabled={busy} onChange={(e) => setDate(e.target.value)} /></div>
           {mode === "advance" ? <>
-            <div><Label>Amount paid</Label><Input inputMode="decimal" value={amount} disabled={busy} onChange={(e) => setAmount(e.target.value)} /></div>
+            <div><Label>Currency</Label>
+              <Select value={currency} onValueChange={(v) => setCurrency(v as "BDT" | ForeignCurrency)} disabled={busy}>
+                <SelectTrigger aria-label="Currency"><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem value="BDT">BDT</SelectItem><SelectItem value="USD">USD ($)</SelectItem><SelectItem value="RMB">RMB (¥)</SelectItem></SelectContent>
+              </Select>
+            </div>
+            {isFx ? <>
+              <div><Label htmlFor="fx-amount">Amount in {currency}</Label><Input id="fx-amount" inputMode="decimal" value={foreign} disabled={busy} onChange={(e) => setForeign(e.target.value)} /></div>
+              <div><Label htmlFor="fx-rate">Conversion rate (BDT per 1 {currency})</Label><Input id="fx-rate" inputMode="decimal" value={rate} disabled={busy} onChange={(e) => setRate(e.target.value)} /></div>
+              <p className="self-end text-sm font-medium">= {shown(advanceAmount)} BDT</p>
+            </> : <div><Label>Amount paid</Label><Input inputMode="decimal" value={amount} disabled={busy} onChange={(e) => setAmount(e.target.value)} /></div>}
             <div><Label>Discount</Label><Input inputMode="decimal" value={discount} disabled={busy} onChange={(e) => setDiscount(e.target.value)} /></div>
             <div><Label>VAT / Tax deducted</Label><Input inputMode="decimal" value={tax} disabled={busy} onChange={(e) => setTax(e.target.value)} /></div>
             <p className="self-end text-sm text-muted-foreground">Records an advance of {shown(advanceCleared)} and reduces the overall balance.</p>
@@ -532,6 +564,69 @@ function PaymentDialog({ open, onOpenChange, partyId, charges, onSaved, title }:
           <div className="sm:col-span-2"><Label>Note</Label><Input value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} placeholder="Optional shared note for this payment" /></div>
         </div>
         <DialogFooter><Button onClick={save} disabled={busy || invalid}>{busy ? "Saving…" : "Save payment"}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ApplyAdvanceDialog({ open, onOpenChange, partyId, advances, charges, onSaved }: DlgProps & {
+  partyId: string; advances: { a: FinanceEntry; left: number }[]; charges: { c: FinanceEntry; due: number }[];
+}) {
+  const [advanceId, setAdvanceId] = React.useState("");
+  const [date, setDate] = React.useState(today());
+  const [amounts, setAmounts] = React.useState<Record<string, string>>({});
+  const [busy, setBusy] = React.useState(false);
+  const saving = React.useRef(false);
+  const adv = advances.find((x) => x.a.id === advanceId) ?? advances[0];
+  const picks = charges.map(({ c, due }) => ({ c, due, v: num(amounts[c.id] ?? "") })).filter((x) => x.v !== 0);
+  const total = Math.round(picks.reduce((s, x) => s + x.v, 0) * 100) / 100;
+  const invalid = !adv || !date || picks.length === 0 || total > adv.left + 0.001 ||
+    picks.some((x) => !Number.isFinite(x.v) || x.v < 0 || x.v > x.due + 0.001);
+  const fill = () => {
+    if (!adv) return;
+    let left = adv.left; const next: Record<string, string> = {};
+    for (const { c, due } of charges) { const take = Math.min(due, left); if (take > 0) { next[c.id] = String(Math.round(take * 100) / 100); left -= take; } }
+    setAmounts(next);
+  };
+  const save = async () => {
+    if (invalid || saving.current || !adv) return;
+    saving.current = true; setBusy(true);
+    try {
+      const { error } = await db.from("finance_entries").insert(picks.map((x) => ({ party_id: partyId, entry_type: "payment", parent_id: x.c.id, date,
+        product_name: encodeAdvanceApplication(adv.a.id), amount: x.v, discount: 0, tax: 0, note: "Paid from advance" })));
+      if (error) throw error;
+      toast.success("Advance applied to goods received");
+      setAmounts({}); onOpenChange(false); await onSaved();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not apply the advance.");
+    } finally { saving.current = false; setBusy(false); }
+  };
+  return (
+    <Dialog open={open} onOpenChange={(value) => { if (!busy) onOpenChange(value); }}>
+      <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader><DialogTitle>Apply advance to goods</DialogTitle></DialogHeader>
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div><Label>Advance</Label>
+              <Select value={adv?.a.id ?? ""} onValueChange={(v) => { setAdvanceId(v); setAmounts({}); }}>
+                <SelectTrigger aria-label="Advance"><SelectValue placeholder="Select advance" /></SelectTrigger>
+                <SelectContent>{advances.map(({ a, left }) => { const fx = decodeFx(a.product_name); return <SelectItem key={a.id} value={a.id}>{formatDate(a.date)} · unused {formatCurrency(left)}{fx ? ` · ${fxLabel(fx)}` : ""}</SelectItem>; })}</SelectContent>
+              </Select>
+            </div>
+            <div><Label>Date</Label><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+          </div>
+          <div className="flex items-center justify-between"><Label>Goods received (bills) to settle</Label><Button size="sm" variant="outline" onClick={fill} disabled={!charges.length}>Fill automatically</Button></div>
+          {charges.length === 0 && <p className="rounded-md border p-4 text-sm text-muted-foreground">No unpaid bills. Add the goods received first with “Add amount / loan”.</p>}
+          {charges.map(({ c, due }) => (
+            <div key={c.id} className="grid grid-cols-[minmax(0,1fr)_8rem] items-center gap-3 rounded-md border p-3">
+              <div className="min-w-0"><div className="font-medium">{c.po_number || "Bill"} · due {formatCurrency(due)}</div>
+                <div className="text-xs text-muted-foreground break-words">{formatDate(c.date)}{c.product_name ? ` · ${billProductLabel(c.product_name)}` : ""}</div></div>
+              <Input aria-label={`Apply to ${c.po_number || c.id}`} inputMode="decimal" placeholder="0" value={amounts[c.id] ?? ""} onChange={(e) => setAmounts((p) => ({ ...p, [c.id]: e.target.value }))} />
+            </div>
+          ))}
+          {adv && <p className={`text-sm ${total > adv.left + 0.001 ? "text-destructive" : "text-muted-foreground"}`}>Applying {formatCurrency(total)} · advance left after this: {formatCurrency(Math.max(0, adv.left - total))}</p>}
+        </div>
+        <DialogFooter><Button onClick={save} disabled={busy || invalid}>{busy ? "Saving…" : "Apply advance"}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -2,7 +2,7 @@ import * as React from "react";
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { Package, Boxes, Warehouse as WarehouseIcon, AlertTriangle, ArrowRight, HandCoins, Wallet, Landmark } from "lucide-react";
 import { useFinance } from "@/components/app/FinanceLedger";
-import { kindTotal } from "@/lib/finance";
+import { kindTotal, kindAdvanceTotal } from "@/lib/finance";
 import { PageHeader } from "@/components/app/PageHeader";
 import { StatCard } from "@/components/app/StatCard";
 import { useAuth } from "@/hooks/use-auth";
@@ -142,6 +142,12 @@ function Dashboard() {
         </Link>
         <Link to="/payables" className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
           <StatCard title="Total payable" value={formatCurrency(kindTotal("payable", fin.parties, fin.entries))} icon={Wallet} hint="You owe, incl. loans taken" />
+        </Link>
+        <Link to="/payables" className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
+          <StatCard title="Advance paid to suppliers" value={formatCurrency(kindAdvanceTotal("payable", fin.parties, fin.entries))} icon={Wallet} hint="Goods not yet received" />
+        </Link>
+        <Link to="/receivables" className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
+          <StatCard title="Customer advances received" value={formatCurrency(kindAdvanceTotal("receivable", fin.parties, fin.entries))} icon={HandCoins} hint="Goods not yet delivered" />
         </Link>
         <Link to="/accounts" className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
           <StatCard title="Accounts balance" value={formatCurrency(cashTotal)} icon={Landmark} hint={`Across ${accounts.length} bank & cash account${accounts.length === 1 ? "" : "s"}`} />

@@ -130,11 +130,61 @@ export function openBalance(charge: FinanceEntry, entries: FinanceEntry[]): numb
 export function partyBalance(partyId: string, entries: FinanceEntry[]): number {
   const own = entries.filter((e) => e.party_id === partyId);
   const open = own.filter((e) => e.entry_type !== "payment").reduce((s, c) => s + openBalance(c, own), 0);
-  // Advance / on-account payments have no linked bill and reduce the overall balance (can go into credit).
-  const advances = own.filter(isAdvanceEntry).reduce((s, e) => s + settledBy(e), 0);
+  // Unapplied advance / on-account credit reduces the overall balance (can go into credit).
+  const advances = own.filter(isAdvanceEntry).reduce((s, e) => s + advanceRemaining(e, own), 0);
   return Math.round((open - advances) * 100) / 100;
 }
+/** Bills/loans still due, ignoring unapplied advance credit. */
+export function partyBillsDue(partyId: string, entries: FinanceEntry[]): number {
+  const own = entries.filter((e) => e.party_id === partyId);
+  return Math.round(own.filter((e) => e.entry_type !== "payment").reduce((s, c) => s + openBalance(c, own), 0) * 100) / 100;
+}
 export const isAdvanceEntry = (e: FinanceEntry) => e.entry_type === "payment" && !e.parent_id;
+
+/** Applying an advance to a bill is a settlement carrying the advance id; it moves credit, not cash. */
+export function encodeAdvanceApplication(advanceId: string): string {
+  return JSON.stringify({ type: "stockhub-advance-apply", version: 1, advanceId });
+}
+export function advanceApplicationSource(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    const data = JSON.parse(value);
+    return data?.type === "stockhub-advance-apply" && data.version === 1 && typeof data.advanceId === "string" ? data.advanceId : null;
+  } catch { return null; }
+}
+export const isAdvanceApplication = (e: FinanceEntry) =>
+  e.entry_type === "payment" && !!e.parent_id && advanceApplicationSource(e.product_name) !== null;
+export function advanceRemaining(advance: FinanceEntry, entries: FinanceEntry[]): number {
+  const applied = entries.filter((e) => e.entry_type === "payment" && advanceApplicationSource(e.product_name) === advance.id)
+    .reduce((s, e) => s + settledBy(e), 0);
+  return Math.round((settledBy(advance) - applied) * 100) / 100;
+}
+/** Total credit held: sum of parties of a kind whose balance is negative (advance not yet absorbed by goods). */
+export function kindAdvanceTotal(kind: FinanceKind, parties: FinanceParty[], entries: FinanceEntry[]) {
+  return Math.round(parties.filter((p) => p.kind === kind)
+    .reduce((s, p) => s + Math.max(0, -partyBalance(p.id, entries)), 0) * 100) / 100;
+}
+
+/** Foreign-currency payment details kept with the BDT entry. */
+export type ForeignCurrency = "USD" | "RMB";
+export type FxDetails = { currency: ForeignCurrency; foreignAmount: number; rate: number };
+export const fxToBdt = (foreignAmount: number, rate: number) => Math.round(foreignAmount * rate * 100) / 100;
+export function encodeFx(fx: FxDetails): string {
+  if (!(fx.foreignAmount > 0) || !(fx.rate > 0) || !["USD", "RMB"].includes(fx.currency)) throw new Error("Enter a positive foreign amount and conversion rate.");
+  return JSON.stringify({ type: "stockhub-fx", version: 1, ...fx });
+}
+export function decodeFx(value: string | null): FxDetails | null {
+  if (!value) return null;
+  try {
+    const d = JSON.parse(value);
+    return d?.type === "stockhub-fx" && d.version === 1 && (d.currency === "USD" || d.currency === "RMB") &&
+      typeof d.foreignAmount === "number" && typeof d.rate === "number" ? { currency: d.currency, foreignAmount: d.foreignAmount, rate: d.rate } : null;
+  } catch { return null; }
+}
+export const fxLabel = (fx: FxDetails) =>
+  `${fx.currency === "USD" ? "$" : "¥"}${fx.foreignAmount.toFixed(2)} ${fx.currency} @ ${fx.rate}`;
+/** Supplier advances are admin-only; customer advances are visible to every role. */
+export const canViewAdvances = (kind: FinanceKind, role: string | null) => kind === "receivable" || role === "admin";
 
 export function kindTotal(kind: FinanceKind, parties: FinanceParty[], entries: FinanceEntry[]) {
   return parties

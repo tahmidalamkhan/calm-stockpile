@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { openBalance, partyBalance, kindTotal, billTotal, itemTotal, validBillItems, encodeBillItems, decodeBillItems, billProductLabel, encodeFinancePartyPrivacy, financePartyPrivacy, canViewFinanceParty, canViewFinanceTotals, paymentAllocationTotals, validPaymentAllocations, type FinanceEntry } from "./finance";
+import { openBalance, partyBalance, kindTotal, billTotal, itemTotal, validBillItems, encodeBillItems, decodeBillItems, billProductLabel, encodeFinancePartyPrivacy, financePartyPrivacy, canViewFinanceParty, canViewFinanceTotals, paymentAllocationTotals, validPaymentAllocations, encodeFx, decodeFx, fxToBdt, encodeAdvanceApplication, advanceRemaining, kindAdvanceTotal, canViewAdvances, type FinanceEntry } from "./finance";
 
 const e = (o: Partial<FinanceEntry>): FinanceEntry => ({
   id: "x", party_id: "p1", entry_type: "invoice", parent_id: null, po_number: null,
@@ -122,3 +122,29 @@ test("combined payments reject overpayment, duplicate bills and invalid amounts"
     { chargeId: "bill-a", amount: 100, discount: 0, tax: 0 },
   ], dues), false);
 });
+
+
+  const base = { party_id: "s1", po_number: null, discount: 0, tax: 0, note: null };
+  const adv = { ...base, id: "a1", entry_type: "payment" as const, parent_id: null, date: "2026-01-01", product_name: encodeFx({ currency: "USD", foreignAmount: 100, rate: 120 }), amount: fxToBdt(100, 120) };
+  const bill = { ...base, id: "b1", entry_type: "invoice" as const, parent_id: null, date: "2026-01-05", product_name: null, amount: 7000 };
+  const applied = { ...base, id: "p1", entry_type: "payment" as const, parent_id: "b1", date: "2026-01-06", product_name: encodeAdvanceApplication("a1"), amount: 7000 };
+  const parties = [{ id: "s1", kind: "payable" as const, name: "China supplier" }];
+
+  test("USD advance converts at the chosen rate", () => {
+    assert.equal(adv.amount, 12000);
+    assert.deepEqual(decodeFx(adv.product_name), { currency: "USD", foreignAmount: 100, rate: 120 });
+  });
+  test("applying advance to received goods keeps leftover advance as balance", () => {
+    const entries = [adv, bill, applied];
+    assert.equal(advanceRemaining(adv, entries), 5000);
+    assert.equal(openBalance(bill, entries), 0);
+    assert.equal(partyBalance("s1", entries), -5000);
+    assert.equal(kindAdvanceTotal("payable", parties, entries), 5000);
+  });
+  test("supplier advances are admin-only, customer advances visible to all", () => {
+    assert.equal(canViewAdvances("payable", "staff"), false);
+    assert.equal(canViewAdvances("payable", "manager"), false);
+    assert.equal(canViewAdvances("payable", "admin"), true);
+    assert.equal(canViewAdvances("receivable", "staff"), true);
+  });
+
