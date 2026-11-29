@@ -11,6 +11,8 @@ import {
   HandCoins,
   Wallet,
   Landmark,
+  ArrowDownToLine,
+  ArrowUpFromLine,
 } from "lucide-react";
 import {
   Sidebar,
@@ -66,6 +68,8 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     items: [
       { title: "Receivables", to: "/receivables", icon: HandCoins },
       { title: "Payables", to: "/payables", icon: Wallet },
+      { title: "Advance Received", to: "/advances-received", icon: ArrowDownToLine },
+      { title: "Advance Paid", to: "/advances-paid", icon: ArrowUpFromLine, roles: ["admin"] },
       { title: "Accounts", to: "/accounts", icon: Landmark, roles: ["admin", "manager"] },
     ],
   },

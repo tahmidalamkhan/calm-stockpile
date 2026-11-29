@@ -11,6 +11,8 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountsRouteImport } from './routes/accounts'
+import { Route as AdvancesPaidRouteImport } from './routes/advances-paid'
+import { Route as AdvancesReceivedRouteImport } from './routes/advances-received'
 import { Route as PayablesRouteImport } from './routes/payables'
 import { Route as ProductsRouteImport } from './routes/products'
 import { Route as ReceivablesRouteImport } from './routes/receivables'
@@ -27,6 +29,16 @@ const IndexRoute = IndexRouteImport.update({
 const AccountsRoute = AccountsRouteImport.update({
   id: '/accounts',
   path: '/accounts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdvancesPaidRoute = AdvancesPaidRouteImport.update({
+  id: '/advances-paid',
+  path: '/advances-paid',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdvancesReceivedRoute = AdvancesReceivedRouteImport.update({
+  id: '/advances-received',
+  path: '/advances-received',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PayablesRoute = PayablesRouteImport.update({
@@ -68,6 +80,8 @@ const WarehousesRoute = WarehousesRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/accounts': typeof AccountsRoute
+  '/advances-paid': typeof AdvancesPaidRoute
+  '/advances-received': typeof AdvancesReceivedRoute
   '/payables': typeof PayablesRoute
   '/products': typeof ProductsRoute
   '/receivables': typeof ReceivablesRoute
@@ -79,6 +93,8 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/accounts': typeof AccountsRoute
+  '/advances-paid': typeof AdvancesPaidRoute
+  '/advances-received': typeof AdvancesReceivedRoute
   '/payables': typeof PayablesRoute
   '/products': typeof ProductsRoute
   '/receivables': typeof ReceivablesRoute
@@ -91,6 +107,8 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/accounts': typeof AccountsRoute
+  '/advances-paid': typeof AdvancesPaidRoute
+  '/advances-received': typeof AdvancesReceivedRoute
   '/payables': typeof PayablesRoute
   '/products': typeof ProductsRoute
   '/receivables': typeof ReceivablesRoute
@@ -104,6 +122,8 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/accounts'
+    | '/advances-paid'
+    | '/advances-received'
     | '/payables'
     | '/products'
     | '/receivables'
@@ -115,6 +135,8 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/accounts'
+    | '/advances-paid'
+    | '/advances-received'
     | '/payables'
     | '/products'
     | '/receivables'
@@ -126,6 +148,8 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/accounts'
+    | '/advances-paid'
+    | '/advances-received'
     | '/payables'
     | '/products'
     | '/receivables'
@@ -138,6 +162,8 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountsRoute: typeof AccountsRoute
+  AdvancesPaidRoute: typeof AdvancesPaidRoute
+  AdvancesReceivedRoute: typeof AdvancesReceivedRoute
   PayablesRoute: typeof PayablesRoute
   ProductsRoute: typeof ProductsRoute
   ReceivablesRoute: typeof ReceivablesRoute
@@ -161,6 +187,20 @@ declare module '@tanstack/react-router' {
       path: '/accounts'
       fullPath: '/accounts'
       preLoaderRoute: typeof AccountsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/advances-paid': {
+      id: '/advances-paid'
+      path: '/advances-paid'
+      fullPath: '/advances-paid'
+      preLoaderRoute: typeof AdvancesPaidRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/advances-received': {
+      id: '/advances-received'
+      path: '/advances-received'
+      fullPath: '/advances-received'
+      preLoaderRoute: typeof AdvancesReceivedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/payables': {
@@ -218,6 +258,8 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountsRoute: AccountsRoute,
+  AdvancesPaidRoute: AdvancesPaidRoute,
+  AdvancesReceivedRoute: AdvancesReceivedRoute,
   PayablesRoute: PayablesRoute,
   ProductsRoute: ProductsRoute,
   ReceivablesRoute: ReceivablesRoute,
