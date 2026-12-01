@@ -2,7 +2,8 @@ import * as React from "react";
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { Package, Boxes, Warehouse as WarehouseIcon, AlertTriangle, ArrowRight, HandCoins, Wallet, Landmark } from "lucide-react";
 import { useFinance } from "@/components/app/FinanceLedger";
-import { kindTotal, kindAdvanceTotal } from "@/lib/finance";
+import { kindTotal } from "@/lib/finance";
+import { kindAdvanceSummary } from "@/lib/advance-orders";
 import { PageHeader } from "@/components/app/PageHeader";
 import { StatCard } from "@/components/app/StatCard";
 import { useAuth } from "@/hooks/use-auth";
@@ -40,6 +41,9 @@ function Dashboard() {
   const { role } = useAuth();
   const { activeCompanyId, activeCompany, products, warehouses, stockMovements } = useCompany();
   const fin = useFinance();
+  const adv = useFinance({ advance: true });
+  const supAdv = kindAdvanceSummary("payable", adv.parties, adv.entries);
+  const cusAdv = kindAdvanceSummary("receivable", adv.parties, adv.entries);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db = supabase as any;
@@ -144,10 +148,22 @@ function Dashboard() {
           <StatCard title="Total payable" value={formatCurrency(kindTotal("payable", fin.parties, fin.entries))} icon={Wallet} hint="You owe, incl. loans taken" />
         </Link>
         <Link to="/advances-paid" className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
-          <StatCard title="Advance paid to suppliers" value={formatCurrency(kindAdvanceTotal("payable", fin.parties, fin.entries))} icon={Wallet} hint="Goods not yet received" />
+          <StatCard title="Advance with suppliers" value={formatCurrency(supAdv.remaining)} icon={Wallet} hint="After goods in ship / arrived" />
+        </Link>
+        <Link to="/advances-paid" className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
+          <StatCard title="Supplier goods in production" value={formatCurrency(supAdv.production)} icon={Wallet} hint="Not yet deducted" />
+        </Link>
+        <Link to="/advances-paid" className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
+          <StatCard title="Supplier goods in ship" value={formatCurrency(supAdv.ship)} icon={Wallet} hint="Deducted from advance" />
         </Link>
         <Link to="/advances-received" className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
-          <StatCard title="Customer advances received" value={formatCurrency(kindAdvanceTotal("receivable", fin.parties, fin.entries))} icon={HandCoins} hint="Goods not yet delivered" />
+          <StatCard title="Customer advance held" value={formatCurrency(cusAdv.remaining)} icon={HandCoins} hint="After goods in ship / arrived" />
+        </Link>
+        <Link to="/advances-received" className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
+          <StatCard title="Customer orders in production" value={formatCurrency(cusAdv.production)} icon={HandCoins} hint="Not yet deducted" />
+        </Link>
+        <Link to="/advances-received" className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
+          <StatCard title="Customer orders in ship" value={formatCurrency(cusAdv.ship)} icon={HandCoins} hint="Deducted from advance" />
         </Link>
         <Link to="/accounts" className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
           <StatCard title="Accounts balance" value={formatCurrency(cashTotal)} icon={Landmark} hint={`Across ${accounts.length} bank & cash account${accounts.length === 1 ? "" : "s"}`} />

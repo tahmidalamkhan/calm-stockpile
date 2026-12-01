@@ -1,0 +1,45 @@
+// Browser-safe advance-order math. Advance parties live in finance_parties with a marker in notes;
+// order lines are invoice entries whose product_name carries a versioned payload with a status.
+import type { FinanceEntry, FinanceKind, FinanceParty } from "@/lib/finance";
+
+export const advancePartyPrefix = "stockhub-advance-party-v1:";
+export const isAdvanceParty = (p: { notes?: string | null }) => !!p.notes?.startsWith(advancePartyPrefix);
+export const encodeAdvancePartyNotes = (notes: string) => advancePartyPrefix + notes;
+export const advancePartyNotes = (p: { notes?: string | null }) => (p.notes ?? "").slice(advancePartyPrefix.length);
+
+export type OrderStatus = "production" | "ship" | "arrived";
+export const orderStatusLabel: Record<OrderStatus, string> = { production: "Under production", ship: "In ship", arrived: "Arrived" };
+export type OrderItem = { name: string; quantity: number; unitPrice: number; status: OrderStatus };
+
+export function encodeOrderItem(item: OrderItem): string {
+  if (!item.name.trim() || !(item.quantity > 0) || !(item.unitPrice >= 0)) throw new Error("Enter a product name, positive quantity and valid price.");
+  return JSON.stringify({ type: "stockhub-advance-order", version: 1, ...item, name: item.name.trim() });
+}
+export function decodeOrderItem(value: string | null): OrderItem | null {
+  if (!value) return null;
+  try {
+    const d = JSON.parse(value);
+    return d?.type === "stockhub-advance-order" && d.version === 1 && ["production", "ship", "arrived"].includes(d.status)
+      ? { name: String(d.name), quantity: Number(d.quantity), unitPrice: Number(d.unitPrice), status: d.status } : null;
+  } catch { return null; }
+}
+export const orderValue = (i: OrderItem) => Math.round(i.quantity * i.unitPrice * 100) / 100;
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+export type AdvanceSummary = { advance: number; production: number; ship: number; arrived: number; remaining: number };
+/** In-ship and arrived goods reduce the advance; under-production goods are only commitments. */
+export function advanceSummary(partyId: string, entries: FinanceEntry[]): AdvanceSummary {
+  const own = entries.filter((e) => e.party_id === partyId);
+  const advance = r2(own.filter((e) => e.entry_type === "payment").reduce((s, e) => s + Number(e.amount), 0));
+  const sum = (st: OrderStatus) => r2(own.reduce((s, e) => { const i = decodeOrderItem(e.product_name); return i?.status === st ? s + orderValue(i) : s; }, 0));
+  const production = sum("production"), ship = sum("ship"), arrived = sum("arrived");
+  return { advance, production, ship, arrived, remaining: r2(advance - ship - arrived) };
+}
+export function kindAdvanceSummary(kind: FinanceKind, parties: FinanceParty[], entries: FinanceEntry[]): AdvanceSummary {
+  const out = { advance: 0, production: 0, ship: 0, arrived: 0, remaining: 0 };
+  for (const p of parties) if (p.kind === kind && isAdvanceParty(p)) {
+    const s = advanceSummary(p.id, entries);
+    (Object.keys(out) as (keyof AdvanceSummary)[]).forEach((k) => { out[k] = r2(out[k] + s[k]); });
+  }
+  return out;
+}

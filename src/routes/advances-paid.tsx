@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { AdvancesPage } from "@/components/app/FinanceLedger";
+import { AdvanceOrdersPage } from "@/components/app/AdvanceOrdersPage";
 
 export const Route = createFileRoute("/advances-paid")({
   head: () => ({
@@ -8,5 +8,5 @@ export const Route = createFileRoute("/advances-paid")({
       { name: "description", content: "Supplier advances paid before goods are received." },
     ],
   }),
-  component: () => <AdvancesPage kind="payable" />,
+  component: () => <AdvanceOrdersPage kind="payable" />,
 });

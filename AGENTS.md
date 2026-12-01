@@ -9,3 +9,4 @@
 - Build AR/AP documents through browser-safe finance-document helpers using chronological saved ledger order; keep PDF generation client-triggered and authorize recipient visibility before rendering so balances and privacy remain testable without downloads.
 - Users page talks to the database directly from the browser so it works on static hosting (cPanel); static builds use vite.spa.config.ts.
 - Advance applications are settlement entries with a versioned advance-apply payload and foreign-currency details a versioned fx payload, both in product_name; balances stay in BDT and no schema change is needed.
+- Advance Paid/Received pages are separate from AR/AP: their parties carry an advance marker prefix in finance_parties.notes and order lines are invoice entries with a versioned advance-order payload (status production/ship/arrived) in product_name; in-ship and arrived values reduce the advance, so no schema change is needed.

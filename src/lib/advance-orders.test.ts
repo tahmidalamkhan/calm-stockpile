@@ -1,0 +1,20 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { advanceSummary, encodeOrderItem, isAdvanceParty, encodeAdvancePartyNotes } from "./advance-orders";
+import type { FinanceEntry } from "./finance";
+
+const e = (p: Partial<FinanceEntry>): FinanceEntry => ({ id: Math.random().toString(), party_id: "s", entry_type: "invoice", parent_id: null, po_number: null, date: "2026-12-01", product_name: null, amount: 0, discount: 0, tax: 0, note: null, ...p });
+
+test("in ship and arrived reduce the advance; under production does not", () => {
+    const entries = [
+      e({ entry_type: "payment", amount: 10000 }),
+      e({ product_name: encodeOrderItem({ name: "A", quantity: 10, unitPrice: 300, status: "production" }), amount: 3000 }),
+      e({ product_name: encodeOrderItem({ name: "B", quantity: 4, unitPrice: 1000, status: "ship" }), amount: 4000 }),
+      e({ product_name: encodeOrderItem({ name: "C", quantity: 2, unitPrice: 1000, status: "arrived" }), amount: 2000 }),
+    ];
+    assert.deepEqual(advanceSummary("s", entries), { advance: 10000, production: 3000, ship: 4000, arrived: 2000, remaining: 4000 });
+  });
+test("advance parties are marked apart from AR/AP", () => {
+    assert.equal(isAdvanceParty({ notes: encodeAdvancePartyNotes("x") }), true);
+    assert.equal(isAdvanceParty({ notes: "plain" }), false);
+  });
