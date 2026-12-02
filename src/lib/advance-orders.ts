@@ -9,7 +9,9 @@ export const advancePartyNotes = (p: { notes?: string | null }) => (p.notes ?? "
 
 export type OrderStatus = "production" | "ship" | "arrived";
 export const orderStatusLabel: Record<OrderStatus, string> = { production: "Under production", ship: "In ship", arrived: "Arrived" };
-export type OrderItem = { name: string; quantity: number; unitPrice: number; status: OrderStatus };
+/** Optional original quote: unitPrice stays in BDT (= foreignUnitPrice x rate). */
+export type OrderFx = { currency: "USD" | "RMB"; foreignUnitPrice: number; rate: number };
+export type OrderItem = { name: string; quantity: number; unitPrice: number; status: OrderStatus; fx?: OrderFx };
 
 export function encodeOrderItem(item: OrderItem): string {
   if (!item.name.trim() || !(item.quantity > 0) || !(item.unitPrice >= 0)) throw new Error("Enter a product name, positive quantity and valid price.");
@@ -20,7 +22,8 @@ export function decodeOrderItem(value: string | null): OrderItem | null {
   try {
     const d = JSON.parse(value);
     return d?.type === "stockhub-advance-order" && d.version === 1 && ["production", "ship", "arrived"].includes(d.status)
-      ? { name: String(d.name), quantity: Number(d.quantity), unitPrice: Number(d.unitPrice), status: d.status } : null;
+      ? { name: String(d.name), quantity: Number(d.quantity), unitPrice: Number(d.unitPrice), status: d.status,
+          ...(d.fx && ["USD", "RMB"].includes(d.fx.currency) ? { fx: { currency: d.fx.currency, foreignUnitPrice: Number(d.fx.foreignUnitPrice), rate: Number(d.fx.rate) } } : {}) } : null;
   } catch { return null; }
 }
 export const orderValue = (i: OrderItem) => Math.round(i.quantity * i.unitPrice * 100) / 100;

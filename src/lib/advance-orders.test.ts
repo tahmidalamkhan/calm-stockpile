@@ -18,3 +18,10 @@ test("advance parties are marked apart from AR/AP", () => {
     assert.equal(isAdvanceParty({ notes: encodeAdvancePartyNotes("x") }), true);
     assert.equal(isAdvanceParty({ notes: "plain" }), false);
   });
+
+import { decodeOrderItem as dec2, encodeOrderItem as enc2 } from "./advance-orders";
+test("product priced in USD keeps its quote and BDT unit price", () => {
+  const i = dec2(enc2({ name: "Scale", quantity: 50, unitPrice: 1470, status: "ship", fx: { currency: "USD", foreignUnitPrice: 12, rate: 122.5 } }));
+  assert.equal(i?.unitPrice, 1470);
+  assert.deepEqual(i?.fx, { currency: "USD", foreignUnitPrice: 12, rate: 122.5 });
+});

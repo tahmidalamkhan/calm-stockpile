@@ -130,7 +130,7 @@ export function AdvanceOrdersPage({ kind }: { kind: FinanceKind }) {
               <TableCell>{formatDate(e.date)}</TableCell>
               <TableCell className="font-medium">{i.name}{e.po_number && <span className="ml-1 text-xs text-muted-foreground">({e.po_number})</span>}</TableCell>
               <TableCell className="text-right">{i.quantity}</TableCell>
-              <TableCell className="text-right">{formatCurrency(i.unitPrice)}</TableCell>
+              <TableCell className="text-right">{formatCurrency(i.unitPrice)}{i.fx && <div className="text-xs text-muted-foreground">{i.fx.foreignUnitPrice} {i.fx.currency} @ {i.fx.rate}</div>}</TableCell>
               <TableCell className="text-right">{formatCurrency(orderValue(i))}</TableCell>
               <TableCell><Badge variant={i.status === "arrived" ? "default" : "secondary"}><I className="mr-1 h-3 w-3" />{orderStatusLabel[i.status]}</Badge></TableCell>
               <TableCell className="text-right">{role === "admin" && <Button size="icon" variant="ghost" aria-label="Delete product" onClick={() => void removeEntry(e.id)}><Trash2 className="h-4 w-4" /></Button>}</TableCell>
@@ -212,15 +212,18 @@ function ItemDialog({ open, onOpenChange, partyId, onSaved }: Dlg & { partyId: s
   const [date, setDate] = React.useState(today()); const [po, setPo] = React.useState("");
   const [name, setName] = React.useState(""); const [qty, setQty] = React.useState(""); const [price, setPrice] = React.useState("");
   const [status, setStatus] = React.useState<OrderStatus>("production"); const [busy, setBusy] = React.useState(false);
-  const q = Number(qty || 0), u = Number(price || 0);
-  const valid = !!name.trim() && q > 0 && u >= 0 && Number.isFinite(q * u);
+  const [currency, setCurrency] = React.useState<"BDT" | ForeignCurrency>("BDT"); const [rate, setRate] = React.useState("");
+  const q = Number(qty || 0), fp = Number(price || 0), rt = Number(rate || 0);
+  const u = currency === "BDT" ? fp : Math.round(fp * rt * 10000) / 10000;
+  const fxOk = currency === "BDT" || rt > 0;
+  const valid = !!name.trim() && q > 0 && u >= 0 && fxOk && Number.isFinite(q * u);
   const save = async () => {
     if (!valid || busy) return; setBusy(true);
     try {
-      const item = { name, quantity: q, unitPrice: u, status };
+      const item = { name, quantity: q, unitPrice: u, status, ...(currency !== "BDT" ? { fx: { currency, foreignUnitPrice: fp, rate: rt } } : {}) };
       const { error } = await db.from("finance_entries").insert({ party_id: partyId, entry_type: "invoice", parent_id: null, po_number: po.trim() || null, date, amount: orderValue(item), discount: 0, tax: 0, product_name: encodeOrderItem(item) });
       if (error) throw error;
-      setName(""); setQty(""); setPrice(""); onOpenChange(false); await onSaved();
+      setName(""); setQty(""); setPrice(""); setRate(""); onOpenChange(false); await onSaved();
     } catch (err) { toast.error(err instanceof Error ? err.message : "Could not save"); } finally { setBusy(false); }
   };
   return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent>
@@ -233,12 +236,19 @@ function ItemDialog({ open, onOpenChange, partyId, onSaved }: Dlg & { partyId: s
       <div className="grid gap-1"><Label htmlFor="ai-name">Product name</Label><Input id="ai-name" value={name} onChange={(e) => setName(e.target.value)} /></div>
       <div className="grid grid-cols-2 gap-3">
         <div className="grid gap-1"><Label htmlFor="ai-qty">Quantity</Label><Input id="ai-qty" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} /></div>
-        <div className="grid gap-1"><Label htmlFor="ai-price">Unit price (BDT)</Label><Input id="ai-price" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></div>
+        <div className="grid gap-1"><Label htmlFor="ai-price">Unit price ({currency})</Label><Input id="ai-price" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></div>
       </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-1"><Label>Currency</Label>
+          <Select value={currency} onValueChange={(v) => setCurrency(v as "BDT" | ForeignCurrency)}><SelectTrigger aria-label="Product currency"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="BDT">BDT</SelectItem><SelectItem value="USD">USD</SelectItem><SelectItem value="RMB">RMB</SelectItem></SelectContent></Select></div>
+        {currency !== "BDT" && <div className="grid gap-1"><Label htmlFor="ai-rate">Conversion rate (BDT per 1 {currency})</Label><Input id="ai-rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} /></div>}
+      </div>
+      {currency !== "BDT" && <p className="text-xs text-muted-foreground">{q} × {fp} {currency} = {Math.round(q * fp * 100) / 100} {currency} → unit price {formatCurrency(u)} BDT</p>}
       <div className="grid gap-1"><Label>Status</Label>
         <Select value={status} onValueChange={(v) => setStatus(v as OrderStatus)}><SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
           <SelectContent>{(Object.keys(orderStatusLabel) as OrderStatus[]).map((s) => <SelectItem key={s} value={s}>{orderStatusLabel[s]}</SelectItem>)}</SelectContent></Select></div>
-      <p className="text-sm text-muted-foreground">Value: {formatCurrency(q * u)}</p>
+      <p className="text-sm text-muted-foreground">Value: {formatCurrency(q * u)} BDT</p>
     </div>
     <DialogFooter><Button onClick={save} disabled={busy || !valid}>{busy ? "Saving…" : "Add product"}</Button></DialogFooter>
   </DialogContent></Dialog>;
