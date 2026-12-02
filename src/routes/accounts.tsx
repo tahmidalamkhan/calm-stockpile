@@ -18,6 +18,8 @@ import {
   accountBalance, canAccessBankAccounts, canViewBankAccount, runningRows,
   type BankAccount, type BankTransaction,
 } from "@/lib/bank-accounts";
+import { bankActivity } from "@/lib/recent-activity";
+import { BankActivityCard } from "@/components/app/RecentActivity";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
@@ -172,6 +174,7 @@ function AccountsPage() {
           </CardContent>
         </Card>
       )}
+      {!error && !current && <BankActivityCard rows={bankActivity(visible, txs)} onOpen={setSelected} />}
       <NewAccountDialog open={newOpen} onOpenChange={setNewOpen} isAdmin={isAdmin} onSaved={load} />
       {isAdmin && editTx && <EditTxDialog tx={editTx} onClose={() => setEditTx(null)} onSaved={load} />}
       {current && txDir && (

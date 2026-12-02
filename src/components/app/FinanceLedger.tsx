@@ -33,6 +33,8 @@ import {
   type FinanceEntry, type FinanceKind, type FinanceParty,
 } from "@/lib/finance";
 import { isAdvanceParty } from "@/lib/advance-orders";
+import { financeActivity } from "@/lib/recent-activity";
+import { FinanceActivityCard } from "@/components/app/RecentActivity";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
@@ -279,6 +281,7 @@ export function FinanceLedger({ kind }: { kind: FinanceKind }) {
           </Table>
         </CardContent>
       </Card>
+      <FinanceActivityCard title="Recent activity" nameLabel={isAR ? "Customer" : "Vendor"} rows={financeActivity(kind, parties, entries, { includeAdvances: showAdvances })} onOpen={setSelected} />
       <PartyDialog open={partyOpen} onOpenChange={setPartyOpen} kind={kind} onSaved={reload} privacyReady={privacyReady} />
     </>
   );

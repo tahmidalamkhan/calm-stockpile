@@ -4,6 +4,8 @@ import { Package, Boxes, Warehouse as WarehouseIcon, AlertTriangle, ArrowRight, 
 import { useFinance } from "@/components/app/FinanceLedger";
 import { kindTotal } from "@/lib/finance";
 import { kindAdvanceSummary } from "@/lib/advance-orders";
+import { financeActivity, bankActivity } from "@/lib/recent-activity";
+import { FinanceActivityCard, BankActivityCard } from "@/components/app/RecentActivity";
 import { PageHeader } from "@/components/app/PageHeader";
 import { StatCard } from "@/components/app/StatCard";
 import { useAuth } from "@/hooks/use-auth";
@@ -249,6 +251,9 @@ function Dashboard() {
           </CardContent>
         </Card>
       </div>
+      <FinanceActivityCard title="Recent receivables activity" nameLabel="Customer" rows={financeActivity("receivable", fin.parties, fin.entries, { limit: 8 })} viewAll="/receivables" />
+      <FinanceActivityCard title="Recent payables activity" nameLabel="Vendor" rows={financeActivity("payable", fin.parties, fin.entries, { limit: 8 })} viewAll="/payables" />
+      <BankActivityCard rows={bankActivity(accounts, accountTxs, 8)} viewAll />
     </>
   );
 }
