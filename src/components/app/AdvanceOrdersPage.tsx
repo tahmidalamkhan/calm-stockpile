@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAuth } from "@/hooks/use-auth";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { encodeFx, decodeFx, fxLabel, fxToBdt, type FinanceKind, type ForeignCurrency } from "@/lib/finance";
@@ -77,10 +77,11 @@ export function AdvanceOrdersPage({ kind }: { kind: FinanceKind }) {
 
   if (!party) {
     const total = kindAdvanceSummary(kind, list, entries);
+    const totalFx = foreignAdvanceSummary(list.map((p) => p.id), entries, decodeFx);
     return <>
       <PageHeader title={title} description={isAR ? "Customers who paid in advance and their ordered products." : "Suppliers you paid in advance and the products you purchase from them."}
         actions={<Button onClick={() => setPartyOpen(true)}><Plus className="mr-1 h-4 w-4" />New {who}</Button>} />
-      <SummaryCards s={total} f={foreignAdvanceSummary(list.map((p) => p.id), entries, decodeFx)} isAR={isAR} />
+      <SummaryCards s={total} f={totalFx} isAR={isAR} />
       <Card><CardContent className="pt-6"><Table>
         <TableHeader><TableRow><TableHead>Name</TableHead><TableHead className="text-right">Advance</TableHead><TableHead className="text-right">Under production</TableHead><TableHead className="text-right">In ship</TableHead><TableHead className="text-right">Arrived</TableHead><TableHead className="text-right">Remaining</TableHead><TableHead /></TableRow></TableHeader>
         <TableBody>
@@ -95,7 +96,17 @@ export function AdvanceOrdersPage({ kind }: { kind: FinanceKind }) {
               <TableCell className="text-right"><Dual bdt={s.remaining} lines={fxLines(f, "remaining")} bold /></TableCell>
               <TableCell className="text-right">{role === "admin" && <Button size="icon" variant="ghost" aria-label={`Delete ${p.name}`} onClick={(ev) => { ev.stopPropagation(); void removeParty(p.id, p.name); }}><Trash2 className="h-4 w-4" /></Button>}</TableCell>
             </TableRow>); })}
-        </TableBody></Table></CardContent></Card>
+        </TableBody>
+        {list.length > 0 && <TableFooter><TableRow>
+          <TableCell>Total</TableCell>
+          <TableCell className="text-right"><Dual bdt={total.advance} lines={fxLines(totalFx, "advance")} bold /></TableCell>
+          <TableCell className="text-right"><Dual bdt={total.production} lines={fxLines(totalFx, "production")} bold /></TableCell>
+          <TableCell className="text-right"><Dual bdt={total.ship} lines={fxLines(totalFx, "ship")} bold /></TableCell>
+          <TableCell className="text-right"><Dual bdt={total.arrived} lines={fxLines(totalFx, "arrived")} bold /></TableCell>
+          <TableCell className="text-right"><Dual bdt={total.remaining} lines={fxLines(totalFx, "remaining")} bold /></TableCell>
+          <TableCell />
+        </TableRow></TableFooter>}
+      </Table></CardContent></Card>
       <PartyDialog open={partyOpen} onOpenChange={setPartyOpen} kind={kind} who={who} onSaved={reload} />
     </>;
   }

@@ -38,3 +38,4 @@
 - [x] Accounts tables confirmed present in the external database
 - [ ] Bank & cash accounts (admin + manager only, not staff) — waiting on user
 - [x] Accounts section (bank/cash): admin+manager only, hide accounts from manager
+- [x] Show combined advance balance, in-ship and production totals in USD/RMB and BDT on advance pages and Dashboard (56 tests pass; build OK)

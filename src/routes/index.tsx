@@ -2,8 +2,8 @@ import * as React from "react";
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { Package, Boxes, Warehouse as WarehouseIcon, AlertTriangle, ArrowRight, HandCoins, Wallet, Landmark } from "lucide-react";
 import { useFinance } from "@/components/app/FinanceLedger";
-import { kindTotal } from "@/lib/finance";
-import { kindAdvanceSummary } from "@/lib/advance-orders";
+import { decodeFx, kindTotal } from "@/lib/finance";
+import { foreignAdvanceSummary, kindAdvanceSummary, type ForeignTotals } from "@/lib/advance-orders";
 import { financeActivity, bankActivity } from "@/lib/recent-activity";
 import { FinanceActivityCard, BankActivityCard } from "@/components/app/RecentActivity";
 import { PageHeader } from "@/components/app/PageHeader";
@@ -39,6 +39,12 @@ export const Route = createFileRoute("/")({
   component: Dashboard,
 });
 
+const foreignTotalText = (totals: Record<string, ForeignTotals>, key: keyof ForeignTotals) =>
+  Object.entries(totals)
+    .filter(([, total]) => total[key] !== 0)
+    .map(([currency, total]) => `${formatCurrency(total[key])} ${currency}`)
+    .join(" · ");
+
 function Dashboard() {
   const { role } = useAuth();
   const { activeCompanyId, activeCompany, products, warehouses, stockMovements } = useCompany();
@@ -46,6 +52,8 @@ function Dashboard() {
   const adv = useFinance({ advance: true });
   const supAdv = kindAdvanceSummary("payable", adv.parties, adv.entries);
   const cusAdv = kindAdvanceSummary("receivable", adv.parties, adv.entries);
+  const supFx = foreignAdvanceSummary(adv.parties.filter((p) => p.kind === "payable").map((p) => p.id), adv.entries, decodeFx);
+  const cusFx = foreignAdvanceSummary(adv.parties.filter((p) => p.kind === "receivable").map((p) => p.id), adv.entries, decodeFx);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db = supabase as any;
@@ -150,22 +158,22 @@ function Dashboard() {
           <StatCard title="Total payable" value={formatCurrency(kindTotal("payable", fin.parties, fin.entries))} icon={Wallet} hint="You owe, incl. loans taken" />
         </Link>
         <Link to="/advances-paid" className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
-          <StatCard title="Advance with suppliers" value={formatCurrency(supAdv.remaining)} icon={Wallet} hint="After goods in ship / arrived" />
+          <StatCard title="Advance with suppliers" value={`${formatCurrency(supAdv.remaining)} BDT`} icon={Wallet} hint={foreignTotalText(supFx, "remaining") || "After goods in ship / arrived"} />
         </Link>
         <Link to="/advances-paid" className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
-          <StatCard title="Supplier goods in production" value={formatCurrency(supAdv.production)} icon={Wallet} hint="Not yet deducted" />
+          <StatCard title="Supplier goods in production" value={`${formatCurrency(supAdv.production)} BDT`} icon={Wallet} hint={foreignTotalText(supFx, "production") || "Not yet deducted"} />
         </Link>
         <Link to="/advances-paid" className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
-          <StatCard title="Supplier goods in ship" value={formatCurrency(supAdv.ship)} icon={Wallet} hint="Deducted from advance" />
+          <StatCard title="Supplier goods in ship" value={`${formatCurrency(supAdv.ship)} BDT`} icon={Wallet} hint={foreignTotalText(supFx, "ship") || "Deducted from advance"} />
         </Link>
         <Link to="/advances-received" className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
-          <StatCard title="Customer advance held" value={formatCurrency(cusAdv.remaining)} icon={HandCoins} hint="After goods in ship / arrived" />
+          <StatCard title="Customer advance held" value={`${formatCurrency(cusAdv.remaining)} BDT`} icon={HandCoins} hint={foreignTotalText(cusFx, "remaining") || "After goods in ship / arrived"} />
         </Link>
         <Link to="/advances-received" className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
-          <StatCard title="Customer orders in production" value={formatCurrency(cusAdv.production)} icon={HandCoins} hint="Not yet deducted" />
+          <StatCard title="Customer orders in production" value={`${formatCurrency(cusAdv.production)} BDT`} icon={HandCoins} hint={foreignTotalText(cusFx, "production") || "Not yet deducted"} />
         </Link>
         <Link to="/advances-received" className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
-          <StatCard title="Customer orders in ship" value={formatCurrency(cusAdv.ship)} icon={HandCoins} hint="Deducted from advance" />
+          <StatCard title="Customer orders in ship" value={`${formatCurrency(cusAdv.ship)} BDT`} icon={HandCoins} hint={foreignTotalText(cusFx, "ship") || "Deducted from advance"} />
         </Link>
         <Link to="/accounts" className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
           <StatCard title="Accounts balance" value={formatCurrency(cashTotal)} icon={Landmark} hint={`Across ${accounts.length} bank & cash account${accounts.length === 1 ? "" : "s"}`} />
