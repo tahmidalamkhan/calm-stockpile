@@ -29,15 +29,21 @@ const statusIcon = { production: Factory, ship: Ship, arrived: PackageCheck };
 const fxLines = (f: Record<string, ForeignTotals>, k: keyof ForeignTotals) =>
   Object.entries(f).filter(([, t]) => t[k] !== 0).map(([c, t]) => `${formatCurrency(t[k])} ${c}`);
 
+const sumLines = (pairs: [string, number][]) => {
+  const t: Record<string, number> = {};
+  for (const [c, v] of pairs) t[c] = (t[c] ?? 0) + v;
+  return Object.entries(t).filter(([, v]) => v !== 0).map(([c, v]) => `${formatCurrency(Math.round(v * 100) / 100)} ${c}`);
+};
+
 function SummaryCards({ s, f, isAR }: { s: AdvanceSummary; f: Record<string, ForeignTotals>; isAR: boolean }) {
   const main: [string, keyof ForeignTotals][] = [[isAR ? "Balance with customer" : "Balance with supplier", "remaining"], ["Goods in ship", "ship"], ["Goods under production", "production"]];
-  const minor: [string, number][] = [[isAR ? "Advance received" : "Advance paid", s.advance], ["Arrived (deducted)", s.arrived]];
+  const minor: [string, keyof ForeignTotals][] = [[isAR ? "Advance received" : "Advance paid", "advance"], ["Arrived (deducted)", "arrived"]];
   return <div className="mb-4 grid gap-3">
     <div className="grid gap-3 sm:grid-cols-3">{main.map(([t, k]) =>
       <Card key={t}><CardContent className="pt-4"><p className="text-xs text-muted-foreground">{t}</p>
         {fxLines(f, k).map((l) => <p key={l} className="text-lg font-semibold">{l}</p>)}
         <p className={fxLines(f, k).length ? "text-sm text-muted-foreground" : "text-lg font-semibold"}>{formatCurrency(s[k])} BDT</p></CardContent></Card>)}</div>
-    <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">{minor.map(([t, v]) => <span key={t}>{t}: <span className="font-medium text-foreground">{formatCurrency(v)} BDT</span></span>)}</div>
+    <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">{minor.map(([t, k]) => <span key={t}>{t}: <span className="font-medium text-foreground">{[...fxLines(f, k), `${formatCurrency(s[k])} BDT`].join(" · ")}</span></span>)}</div>
   </div>;
 }
 
@@ -89,10 +95,10 @@ export function AdvanceOrdersPage({ kind }: { kind: FinanceKind }) {
           {list.map((p) => { const s = advanceSummary(p.id, entries); const f = foreignAdvanceSummary([p.id], entries, decodeFx); return (
             <TableRow key={p.id} className="cursor-pointer" onClick={() => setSelected(p.id)}>
               <TableCell className="font-medium">{p.name}</TableCell>
-              <TableCell className="text-right">{formatCurrency(s.advance)}</TableCell>
+              <TableCell className="text-right"><Dual bdt={s.advance} lines={fxLines(f, "advance")} /></TableCell>
               <TableCell className="text-right"><Dual bdt={s.production} lines={fxLines(f, "production")} /></TableCell>
               <TableCell className="text-right"><Dual bdt={s.ship} lines={fxLines(f, "ship")} /></TableCell>
-              <TableCell className="text-right">{formatCurrency(s.arrived)}</TableCell>
+              <TableCell className="text-right"><Dual bdt={s.arrived} lines={fxLines(f, "arrived")} /></TableCell>
               <TableCell className="text-right"><Dual bdt={s.remaining} lines={fxLines(f, "remaining")} bold /></TableCell>
               <TableCell className="text-right">{role === "admin" && <Button size="icon" variant="ghost" aria-label={`Delete ${p.name}`} onClick={(ev) => { ev.stopPropagation(); void removeParty(p.id, p.name); }}><Trash2 className="h-4 w-4" /></Button>}</TableCell>
             </TableRow>); })}
@@ -149,23 +155,38 @@ export function AdvanceOrdersPage({ kind }: { kind: FinanceKind }) {
               <TableCell className="font-medium">{i.name}{e.po_number && <span className="ml-1 text-xs text-muted-foreground">({e.po_number})</span>}</TableCell>
               <TableCell className="text-right">{i.quantity}</TableCell>
               <TableCell className="text-right">{formatCurrency(i.unitPrice)}{i.fx && <div className="text-xs text-muted-foreground">{i.fx.foreignUnitPrice} {i.fx.currency} @ {i.fx.rate}</div>}</TableCell>
-              <TableCell className="text-right">{formatCurrency(orderValue(i))}</TableCell>
+              <TableCell className="text-right"><Dual bdt={orderValue(i)} lines={i.fx ? [`${formatCurrency(i.quantity * i.fx.foreignUnitPrice)} ${i.fx.currency}`] : []} /></TableCell>
               <TableCell><Badge variant={i.status === "arrived" ? "default" : "secondary"}><I className="mr-1 h-3 w-3" />{orderStatusLabel[i.status]}</Badge></TableCell>
               <TableCell className="text-right">{role === "admin" && <Button size="icon" variant="ghost" aria-label="Delete product" onClick={() => void removeEntry(e.id)}><Trash2 className="h-4 w-4" /></Button>}</TableCell>
             </TableRow>); })}
-        </TableBody></Table></CardContent>
+        </TableBody>
+        {items.length > 0 && <TableFooter><TableRow>
+          <TableCell colSpan={3}>Total</TableCell>
+          <TableCell className="text-right">{items.reduce((t, x) => t + x.i.quantity, 0)}</TableCell>
+          <TableCell />
+          <TableCell className="text-right"><Dual bdt={items.reduce((t, x) => t + orderValue(x.i), 0)} lines={sumLines(items.flatMap(({ i }) => i.fx ? [[i.fx.currency, i.quantity * i.fx.foreignUnitPrice] as [string, number]] : []))} bold /></TableCell>
+          <TableCell colSpan={2} />
+        </TableRow></TableFooter>}
+        </Table></CardContent>
     </Card>
     <Card>
       <CardHeader><CardTitle className="text-base">{isAR ? "Advances received" : "Advances paid"}</CardTitle></CardHeader>
       <CardContent><Table>
-        <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Currency</TableHead><TableHead>Note</TableHead><TableHead className="text-right">Amount (BDT)</TableHead><TableHead /></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Currency</TableHead><TableHead>Note</TableHead><TableHead className="text-right">Foreign amount</TableHead><TableHead className="text-right">Amount (BDT)</TableHead><TableHead /></TableRow></TableHeader>
         <TableBody>
-          {money.length === 0 && <TableRow><TableCell colSpan={5} className="text-center text-sm text-muted-foreground">No advance recorded yet.</TableCell></TableRow>}
+          {money.length === 0 && <TableRow><TableCell colSpan={6} className="text-center text-sm text-muted-foreground">No advance recorded yet.</TableCell></TableRow>}
           {money.map((m) => { const fx = decodeFx(m.product_name); return (
             <TableRow key={m.id}><TableCell>{formatDate(m.date)}</TableCell><TableCell>{fx ? fxLabel(fx) : "BDT"}</TableCell><TableCell>{m.note}</TableCell>
+              <TableCell className="text-right">{fx ? `${formatCurrency(fx.foreignAmount)} ${fx.currency}` : "—"}</TableCell>
               <TableCell className="text-right">{formatCurrency(Number(m.amount))}</TableCell>
               <TableCell className="text-right">{role === "admin" && <Button size="icon" variant="ghost" aria-label="Delete advance" onClick={() => void removeEntry(m.id)}><Trash2 className="h-4 w-4" /></Button>}</TableCell></TableRow>); })}
-        </TableBody></Table></CardContent>
+        </TableBody>
+        {money.length > 0 && <TableFooter><TableRow>
+          <TableCell colSpan={3}>Total</TableCell>
+          <TableCell className="text-right font-semibold">{sumLines(money.flatMap((m) => { const fx = decodeFx(m.product_name); return fx ? [[fx.currency, fx.foreignAmount] as [string, number]] : []; })).map((l) => <div key={l}>{l}</div>)}</TableCell>
+          <TableCell className="text-right font-semibold">{formatCurrency(money.reduce((t, m) => t + Number(m.amount), 0))}</TableCell>
+          <TableCell />
+        </TableRow></TableFooter>}</Table></CardContent>
     </Card>
     <MoneyDialog open={moneyOpen} onOpenChange={setMoneyOpen} partyId={party.id} isAR={isAR} onSaved={reload} />
     <ItemDialog open={itemOpen} onOpenChange={setItemOpen} partyId={party.id} onSaved={reload} />
