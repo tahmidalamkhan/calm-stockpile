@@ -25,3 +25,14 @@ test("product priced in USD keeps its quote and BDT unit price", () => {
   assert.equal(i?.unitPrice, 1470);
   assert.deepEqual(i?.fx, { currency: "USD", foreignUnitPrice: 12, rate: 122.5 });
 });
+
+import { foreignAdvanceSummary } from "./advance-orders";
+import { encodeFx, decodeFx } from "./finance";
+test("foreign balance = USD advance - in ship - arrived; production separate", () => {
+  const entries = [
+    e({ entry_type: "payment", amount: 1225000, product_name: encodeFx({ currency: "USD", foreignAmount: 10000, rate: 122.5 }) }),
+    e({ product_name: enc2({ name: "A", quantity: 100, unitPrice: 1225, status: "ship", fx: { currency: "USD", foreignUnitPrice: 10, rate: 122.5 } }) }),
+    e({ product_name: enc2({ name: "B", quantity: 50, unitPrice: 1225, status: "production", fx: { currency: "USD", foreignUnitPrice: 10, rate: 122.5 } }) }),
+  ];
+  assert.deepEqual(foreignAdvanceSummary(["s"], entries, decodeFx).USD, { advance: 10000, production: 500, ship: 1000, arrived: 0, remaining: 9000 });
+});

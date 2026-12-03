@@ -18,7 +18,7 @@ import { formatCurrency, formatDate } from "@/lib/format";
 import { encodeFx, decodeFx, fxLabel, fxToBdt, type FinanceKind, type ForeignCurrency } from "@/lib/finance";
 import {
   advanceSummary, kindAdvanceSummary, decodeOrderItem, encodeOrderItem, encodeAdvancePartyNotes, advancePartyNotes,
-  orderStatusLabel, orderValue, type OrderStatus, type AdvanceSummary,
+  orderStatusLabel, orderValue, foreignAdvanceSummary, type OrderStatus, type AdvanceSummary, type ForeignTotals,
 } from "@/lib/advance-orders";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -26,16 +26,23 @@ const db = supabase as any;
 const today = () => new Date().toISOString().slice(0, 10);
 const statusIcon = { production: Factory, ship: Ship, arrived: PackageCheck };
 
-function SummaryCards({ s, isAR }: { s: AdvanceSummary; isAR: boolean }) {
-  const cards: [string, number][] = [
-    [isAR ? "Advance received" : "Advance paid", s.advance],
-    ["Under production", s.production],
-    ["In ship (deducted)", s.ship],
-    ["Arrived (deducted)", s.arrived],
-    ["Remaining advance", s.remaining],
-  ];
-  return <div className="mb-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-5">{cards.map(([t, v]) =>
-    <Card key={t}><CardContent className="pt-4"><p className="text-xs text-muted-foreground">{t}</p><p className="text-lg font-semibold">{formatCurrency(v)}</p></CardContent></Card>)}</div>;
+const fxLines = (f: Record<string, ForeignTotals>, k: keyof ForeignTotals) =>
+  Object.entries(f).filter(([, t]) => t[k] !== 0).map(([c, t]) => `${formatCurrency(t[k])} ${c}`);
+
+function SummaryCards({ s, f, isAR }: { s: AdvanceSummary; f: Record<string, ForeignTotals>; isAR: boolean }) {
+  const main: [string, keyof ForeignTotals][] = [[isAR ? "Balance with customer" : "Balance with supplier", "remaining"], ["Goods in ship", "ship"], ["Goods under production", "production"]];
+  const minor: [string, number][] = [[isAR ? "Advance received" : "Advance paid", s.advance], ["Arrived (deducted)", s.arrived]];
+  return <div className="mb-4 grid gap-3">
+    <div className="grid gap-3 sm:grid-cols-3">{main.map(([t, k]) =>
+      <Card key={t}><CardContent className="pt-4"><p className="text-xs text-muted-foreground">{t}</p>
+        {fxLines(f, k).map((l) => <p key={l} className="text-lg font-semibold">{l}</p>)}
+        <p className={fxLines(f, k).length ? "text-sm text-muted-foreground" : "text-lg font-semibold"}>{formatCurrency(s[k])} BDT</p></CardContent></Card>)}</div>
+    <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">{minor.map(([t, v]) => <span key={t}>{t}: <span className="font-medium text-foreground">{formatCurrency(v)} BDT</span></span>)}</div>
+  </div>;
+}
+
+function Dual({ bdt, lines, bold }: { bdt: number; lines: string[]; bold?: boolean }) {
+  return <>{lines.map((l) => <div key={l} className={bold ? "font-semibold" : ""}>{l}</div>)}<div className={lines.length ? "text-xs text-muted-foreground" : bold ? "font-semibold" : ""}>{formatCurrency(bdt)}</div></>;
 }
 
 export function AdvanceOrdersPage({ kind }: { kind: FinanceKind }) {
@@ -73,19 +80,19 @@ export function AdvanceOrdersPage({ kind }: { kind: FinanceKind }) {
     return <>
       <PageHeader title={title} description={isAR ? "Customers who paid in advance and their ordered products." : "Suppliers you paid in advance and the products you purchase from them."}
         actions={<Button onClick={() => setPartyOpen(true)}><Plus className="mr-1 h-4 w-4" />New {who}</Button>} />
-      <SummaryCards s={total} isAR={isAR} />
+      <SummaryCards s={total} f={foreignAdvanceSummary(list.map((p) => p.id), entries, decodeFx)} isAR={isAR} />
       <Card><CardContent className="pt-6"><Table>
         <TableHeader><TableRow><TableHead>Name</TableHead><TableHead className="text-right">Advance</TableHead><TableHead className="text-right">Under production</TableHead><TableHead className="text-right">In ship</TableHead><TableHead className="text-right">Arrived</TableHead><TableHead className="text-right">Remaining</TableHead><TableHead /></TableRow></TableHeader>
         <TableBody>
           {list.length === 0 && <TableRow><TableCell colSpan={7} className="text-center text-sm text-muted-foreground">No {who}s yet. Click “New {who}”.</TableCell></TableRow>}
-          {list.map((p) => { const s = advanceSummary(p.id, entries); return (
+          {list.map((p) => { const s = advanceSummary(p.id, entries); const f = foreignAdvanceSummary([p.id], entries, decodeFx); return (
             <TableRow key={p.id} className="cursor-pointer" onClick={() => setSelected(p.id)}>
               <TableCell className="font-medium">{p.name}</TableCell>
               <TableCell className="text-right">{formatCurrency(s.advance)}</TableCell>
-              <TableCell className="text-right">{formatCurrency(s.production)}</TableCell>
-              <TableCell className="text-right">{formatCurrency(s.ship)}</TableCell>
+              <TableCell className="text-right"><Dual bdt={s.production} lines={fxLines(f, "production")} /></TableCell>
+              <TableCell className="text-right"><Dual bdt={s.ship} lines={fxLines(f, "ship")} /></TableCell>
               <TableCell className="text-right">{formatCurrency(s.arrived)}</TableCell>
-              <TableCell className="text-right font-semibold">{formatCurrency(s.remaining)}</TableCell>
+              <TableCell className="text-right"><Dual bdt={s.remaining} lines={fxLines(f, "remaining")} bold /></TableCell>
               <TableCell className="text-right">{role === "admin" && <Button size="icon" variant="ghost" aria-label={`Delete ${p.name}`} onClick={(ev) => { ev.stopPropagation(); void removeParty(p.id, p.name); }}><Trash2 className="h-4 w-4" /></Button>}</TableCell>
             </TableRow>); })}
         </TableBody></Table></CardContent></Card>
@@ -114,7 +121,7 @@ export function AdvanceOrdersPage({ kind }: { kind: FinanceKind }) {
         <Button onClick={() => setMoneyOpen(true)}><Plus className="mr-1 h-4 w-4" />{isAR ? "Receive advance" : "Pay advance"}</Button>
         <Button variant="outline" onClick={() => setItemOpen(true)}><Plus className="mr-1 h-4 w-4" />Add product</Button>
       </div>} />
-    <SummaryCards s={advanceSummary(party.id, entries)} isAR={isAR} />
+    <SummaryCards s={advanceSummary(party.id, entries)} f={foreignAdvanceSummary([party.id], entries, decodeFx)} isAR={isAR} />
     <Card className="mb-4">
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2"><CardTitle className="text-base">Products</CardTitle>
         <div className="flex flex-wrap gap-2">{(Object.keys(orderStatusLabel) as OrderStatus[]).map((st) => { const I = statusIcon[st]; return (

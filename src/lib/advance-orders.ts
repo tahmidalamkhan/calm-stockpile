@@ -46,3 +46,19 @@ export function kindAdvanceSummary(kind: FinanceKind, parties: FinanceParty[], e
   }
   return out;
 }
+
+export type ForeignTotals = { advance: number; production: number; ship: number; arrived: number; remaining: number };
+/** Per-currency totals from original USD/RMB quotes; BDT-only lines are not counted here. */
+export function foreignAdvanceSummary(partyIds: string[], entries: FinanceEntry[], decodeFx: (v: string | null) => { currency: string; foreignAmount: number } | null): Record<string, ForeignTotals> {
+  const out: Record<string, ForeignTotals> = {};
+  const get = (c: string) => (out[c] ??= { advance: 0, production: 0, ship: 0, arrived: 0, remaining: 0 });
+  const ids = new Set(partyIds);
+  for (const e of entries) {
+    if (!ids.has(e.party_id)) continue;
+    if (e.entry_type === "payment") { const fx = decodeFx(e.product_name); if (fx) get(fx.currency).advance += fx.foreignAmount; continue; }
+    const i = decodeOrderItem(e.product_name);
+    if (i?.fx) get(i.fx.currency)[i.status] += i.quantity * i.fx.foreignUnitPrice;
+  }
+  for (const t of Object.values(out)) { (Object.keys(t) as (keyof ForeignTotals)[]).forEach((k) => { t[k] = r2(t[k]); }); t.remaining = r2(t.advance - t.ship - t.arrived); }
+  return out;
+}
