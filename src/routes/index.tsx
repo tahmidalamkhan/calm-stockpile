@@ -95,7 +95,7 @@ function Dashboard() {
     .filter((m) => !(m.type === "transfer" && m.quantity < 0))
     .slice()
     .sort((a, b) => (a.date < b.date ? 1 : -1))
-    .slice(0, 8);
+    .slice(0, 15);
 
   const productLabel = (id: string) => {
     const product = ps.find((p) => p.id === id);
@@ -259,9 +259,9 @@ function Dashboard() {
           </CardContent>
         </Card>
       </div>
-      <FinanceActivityCard title="Recent receivables activity" nameLabel="Customer" rows={financeActivity("receivable", fin.parties, fin.entries, { limit: 8 })} viewAll="/receivables" />
-      <FinanceActivityCard title="Recent payables activity" nameLabel="Vendor" rows={financeActivity("payable", fin.parties, fin.entries, { limit: 8 })} viewAll="/payables" />
-      <BankActivityCard rows={bankActivity(accounts, accountTxs, 8)} viewAll />
+      <FinanceActivityCard title="Recent receivables activity" nameLabel="Customer" rows={financeActivity("receivable", fin.parties, fin.entries, { limit: 15 })} viewAll="/receivables" />
+      <FinanceActivityCard title="Recent payables activity" nameLabel="Vendor" rows={financeActivity("payable", fin.parties, fin.entries, { limit: 15 })} viewAll="/payables" />
+      <BankActivityCard rows={bankActivity(accounts, accountTxs, 15)} viewAll />
     </>
   );
 }

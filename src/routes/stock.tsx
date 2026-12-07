@@ -131,7 +131,7 @@ function StockPage() {
     return b.id.localeCompare(a.id);
   });
 
-  const PAGE_SIZE = 10;
+  const PAGE_SIZE = 25;
   const [page, setPage] = useState(0);
   const totalPages = Math.max(1, Math.ceil(sortedMovements.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages - 1);
