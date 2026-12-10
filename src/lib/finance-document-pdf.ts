@@ -2,7 +2,7 @@ import { buildFinanceInvoice, buildFinanceStatement, type InvoiceShop } from "./
 import { billProductLabel, decodeBillItems, itemTotal, type FinanceEntry, type FinanceParty } from "./finance";
 import { formatCurrency, formatDate } from "./format";
 
-export async function createFinanceDocumentPdf(party: FinanceParty, entries: FinanceEntry[], shop: InvoiceShop, role: string | null, billId?: string) {
+export async function createFinanceDocumentPdf(party: FinanceParty, entries: FinanceEntry[], shop: InvoiceShop, role: string | null, billId?: string | string[]) {
   const invoice = billId ? buildFinanceInvoice(party, entries, billId, role) : null;
   const statement = invoice ? null : buildFinanceStatement(party, entries, role);
   const { jsPDF } = await import("jspdf");
@@ -20,17 +20,26 @@ export async function createFinanceDocumentPdf(party: FinanceParty, entries: Fin
   const recipientLines = doc.splitTextToSize(recipient, width - 80);
   doc.text(recipientLines, 40, 135);
   let startY = 135 + recipientLines.length * 13 + 12;
-  doc.text(invoice ? `Date: ${formatDate(invoice.bill.date)}    PO: ${invoice.bill.po_number || "—"}    Ref: ${invoice.bill.id.slice(0, 8)}` : `Issued: ${formatDate(new Date().toISOString())}`, 40, startY);
+  doc.text(invoice ? (invoice.bills.length === 1 ? `Date: ${formatDate(invoice.bill.date)}    PO: ${invoice.bill.po_number || "—"}    Ref: ${invoice.bill.id.slice(0, 8)}` : `${invoice.bills.length} selected bills    Dates: ${formatDate(invoice.bills[0].date)} - ${formatDate(invoice.bill.date)}`) : `Issued: ${formatDate(new Date().toISOString())}`, 40, startY);
   startY += 18;
   const styles = { fontSize: 9, cellPadding: 6, overflow: "linebreak" as const };
   if (invoice) {
-    const body = invoice.items?.map((item, i) => [String(i + 1), item.name, String(item.quantity), formatCurrency(item.unitPrice), formatCurrency(itemTotal(item))]) ?? [["1", invoice.bill.entry_type === "loan" ? "Loan" : billProductLabel(invoice.bill.product_name) || "Bill", "—", "—", formatCurrency(invoice.subtotal)]];
-    autoTable(doc, { head: [["#", "Item name", "Qty", "Item price", "Total"]], body, startY, margin: 40, styles, theme: "grid", columnStyles: { 0: { cellWidth: 28 }, 1: { cellWidth: 250 }, 2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" } } });
+    const body: string[][] = [];
+    for (const bill of invoice.bills) {
+      const reference = `${bill.po_number || bill.id.slice(0, 8)}\n${formatDate(bill.date)}\nRef: ${bill.id.slice(0, 8)}`;
+      const items = decodeBillItems(bill.product_name);
+      if (items?.length) {
+        items.forEach((item, i) => body.push([String(body.length + 1), i === 0 ? reference : "", item.name, String(item.quantity), formatCurrency(item.unitPrice), formatCurrency(itemTotal(item))]));
+      } else {
+        body.push([String(body.length + 1), reference, bill.entry_type === "loan" ? "Loan" : billProductLabel(bill.product_name) || "Bill", "—", "—", formatCurrency(Number(bill.amount))]);
+      }
+    }
+    autoTable(doc, { head: [["#", "Bill / PO", "Item name", "Qty", "Item price", "Total"]], body, startY, margin: 40, styles, theme: "grid", columnStyles: { 0: { cellWidth: 28 }, 1: { cellWidth: 95 }, 2: { cellWidth: 170 }, 3: { halign: "right" }, 4: { halign: "right" }, 5: { halign: "right" } } });
     const lastY = (doc as typeof doc & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? startY;
     autoTable(doc, { startY: lastY + 16, margin: { left: 220, right: 40 }, theme: "plain", styles,
-      body: [["Current bill subtotal", formatCurrency(invoice.subtotal)], ["Previous balance at issue", formatCurrency(invoice.previousBalance)], ["Total due at issue", formatCurrency(invoice.totalDue)], ["Paid against this bill", formatCurrency(invoice.paid)], ["Discount against this bill", formatCurrency(invoice.discount)], ["VAT / Tax against this bill", formatCurrency(invoice.tax)], ["Goods returned against this bill", formatCurrency(invoice.returned)], ["Outstanding incl. previous balance", formatCurrency(invoice.outstanding)]], columnStyles: { 1: { halign: "right" } } });
+      body: [["Selected bills subtotal", formatCurrency(invoice.subtotal)], ["Other balance at issue", formatCurrency(invoice.previousBalance)], ["Total due at issue", formatCurrency(invoice.totalDue)], ["Paid against selected bills", formatCurrency(invoice.paid)], ["Discount against selected bills", formatCurrency(invoice.discount)], ["VAT / Tax against selected bills", formatCurrency(invoice.tax)], ["Goods returned against selected bills", formatCurrency(invoice.returned)], ["Outstanding incl. previous balance", formatCurrency(invoice.outstanding)]], columnStyles: { 1: { halign: "right" } } });
     let y = ((doc as typeof doc & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? lastY) + 24;
-    const notes = ["Previous balance is calculated before this bill; deductions above apply only to this bill.", invoice.bill.note].filter((value): value is string => Boolean(value));
+    const notes = ["Other balance includes unselected ledger activity through the last selected bill. Deductions above apply only to selected bills.", ...invoice.bills.filter((bill) => bill.note).map((bill) => `${bill.po_number || bill.id.slice(0, 8)}: ${bill.note}`)];
     const lines = doc.splitTextToSize(notes.join("\n"), width - 80);
     if (y + lines.length * 12 + 80 > doc.internal.pageSize.getHeight() - 40) { doc.addPage(); y = 45; }
     doc.setFontSize(9); doc.text(lines, 40, y);

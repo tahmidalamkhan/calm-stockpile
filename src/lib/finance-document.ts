@@ -16,23 +16,29 @@ export function orderedPartyEntries(partyId: string, entries: FinanceEntry[]) {
     .map(({ entry }) => entry);
 }
 
-export function buildFinanceInvoice(party: FinanceParty, entries: FinanceEntry[], billId: string, role: string | null) {
+export function buildFinanceInvoice(party: FinanceParty, entries: FinanceEntry[], billId: string | string[], role: string | null) {
   if (!canViewFinanceParty(party, role)) throw new Error("Recipient is not available to this account.");
   const own = orderedPartyEntries(party.id, entries);
-  const index = own.findIndex((entry) => entry.id === billId && entry.entry_type !== "payment");
-  if (index < 0) throw new Error("Select a bill or loan for this recipient.");
-  const bill = own[index];
-  const previousBalance = money(own.slice(0, index).reduce((sum, entry) => sum + change(entry), 0));
-  const settlements = own.filter((entry) => entry.entry_type === "payment" && entry.parent_id === bill.id);
+  const selectedIds = new Set(typeof billId === "string" ? [billId] : billId);
+  const bills = own.filter((entry) => selectedIds.has(entry.id) && entry.entry_type !== "payment");
+  if (!bills.length || bills.length !== selectedIds.size) throw new Error("Select bills or loans for this recipient.");
+  const bill = bills[bills.length - 1];
+  const index = own.findIndex((entry) => entry.id === bill.id);
+  // Other ledger activity through the last selected bill forms the carried balance.
+  // Selected charges and their settlements belong below, and must not count twice.
+  const previousBalance = money(own.slice(0, index).filter((entry) => !selectedIds.has(entry.id) &&
+    !(entry.entry_type === "payment" && entry.parent_id && selectedIds.has(entry.parent_id)))
+    .reduce((sum, entry) => sum + change(entry), 0));
+  const settlements = own.filter((entry) => entry.entry_type === "payment" && entry.parent_id && selectedIds.has(entry.parent_id));
   const payments = settlements.filter((e) => !isReturnEntry(e) && !isAdvanceApplication(e));
   const advanceApplied = money(settlements.filter(isAdvanceApplication).reduce((sum, entry) => sum + settledBy(entry), 0));
   const returned = money(settlements.filter(isReturnEntry).reduce((sum, entry) => sum + settledBy(entry), 0));
   const paid = money(payments.reduce((sum, entry) => sum + Number(entry.amount), 0));
   const discount = money(payments.reduce((sum, entry) => sum + Number(entry.discount), 0));
   const tax = money(payments.reduce((sum, entry) => sum + Number(entry.tax), 0));
-  const subtotal = Number(bill.amount);
+  const subtotal = money(bills.reduce((sum, entry) => sum + Number(entry.amount), 0));
   const totalDue = money(previousBalance + subtotal);
-  return { bill, items: decodeBillItems(bill.product_name), previousBalance, subtotal, totalDue, paid, discount, tax, returned, advanceApplied,
+  return { bill, bills, items: bills.length === 1 ? decodeBillItems(bill.product_name) : null, previousBalance, subtotal, totalDue, paid, discount, tax, returned, advanceApplied,
     outstanding: money(totalDue - paid - discount - tax - returned) };
 }
 

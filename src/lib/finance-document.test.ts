@@ -52,3 +52,37 @@ test("legacy product names and same-day saved ordering remain readable", () => {
   const row = buildFinanceStatement(party, all, "admin").rows.find((r) => r.entry.id === "ret")!;
   assert.equal(row.returned, 100); assert.equal(row.paid, 0);
 });
+test("multiple AR/AP bills combine once with their payments, discounts, and tax", () => {
+  for (const kind of ["receivable", "payable"] as const) {
+    const report = buildFinanceInvoice({ ...party, kind }, entries, ["later", "bill", "bill"], "staff");
+    assert.deepEqual(report.bills.map((bill) => bill.id), ["bill", "later"]);
+    assert.equal(report.previousBalance, 600);
+    assert.equal(report.subtotal, 850);
+    assert.equal(report.totalDue, 1450);
+    assert.equal(report.paid, 100);
+    assert.equal(report.discount, 20);
+    assert.equal(report.tax, 30);
+    assert.equal(report.outstanding, 1300);
+  }
+});
+test("nonconsecutive selected bills carry other activity without double counting selected settlements", () => {
+  const report = buildFinanceInvoice(party, entries, ["old", "later"], "admin");
+  assert.equal(report.previousBalance, 200);
+  assert.equal(report.subtotal, 1500);
+  assert.equal(report.paid, 300);
+  assert.equal(report.outstanding, 1300);
+});
+test("multiple-bill invoices reject empty, invalid, payment and cross-recipient selections", () => {
+  for (const ids of [[], ["bill", "missing"], ["bill", "paid"], ["bill", "other"]]) {
+    assert.throws(() => buildFinanceInvoice(party, [...entries, entry("other", "2026-11-03", 10, { party_id: "other" })], ids, "admin"));
+  }
+  assert.throws(() => buildFinanceInvoice({ ...party, notes: encodeFinancePartyPrivacy(null, true) }, entries, ["bill", "later"], "staff"));
+});
+test("returns against any selected bill are deducted exactly once", async () => {
+  const { encodeReturnItems } = await import("./finance");
+  const ret = entry("ret", "2026-11-04", 100, { entry_type: "payment", parent_id: "bill", product_name: encodeReturnItems([{ name: "Motor", quantity: 1, unitPrice: 100, lineIndex: 0 }]) });
+  const report = buildFinanceInvoice(party, [...entries, ret], ["bill", "later"], "admin");
+  assert.equal(report.previousBalance, 600);
+  assert.equal(report.returned, 100);
+  assert.equal(report.outstanding, 1200);
+});

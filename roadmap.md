@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Add multiple-bill selection to AR/AP invoices (60 tests pass; combined AR/AP sample PDFs generated; invoice layout visually checked).
+- [ ] Verify multiple-bill selection and downloads with a signed-in external account — blocked: browser reaches Sign in; no authenticated external-backend session available.
+
 - [x] Add combined AR/AP payments across multiple selected bills with per-bill paid, discount and tax amounts (16 finance tests pass; build and typecheck OK)
 - [ ] Verify combined payments with a signed-in external account — blocked: no authenticated session for the app's external backend
 
